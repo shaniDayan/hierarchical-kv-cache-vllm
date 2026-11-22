@@ -766,6 +766,114 @@ def plan_ballast_allocation(
     }
 
 
+def accuracy_batches(
+    plans: Sequence[PromptPlan],
+    batch_size: int,
+) -> list[list[PromptPlan]]:
+    """Split evaluated plans into launch groups.
+
+    ``batch_size`` of 0 keeps every plan in one group, which is the
+    historical all-at-once launch.
+    """
+    if batch_size < 0:
+        raise ValueError("accuracy batch size must be non-negative")
+    items = list(plans)
+    if not items:
+        return []
+    if batch_size == 0 or batch_size >= len(items):
+        return [items]
+    return [
+        items[start : start + batch_size]
+        for start in range(0, len(items), batch_size)
+    ]
+
+
+def plan_batch_ballast(
+    *,
+    kv_mode: str,
+    usable_hot_blocks: int | None,
+    demotion_start_utilization: float | None,
+    total_hot_blocks_turn1: int,
+    num_ballast_sessions: int,
+    max_model_len: int,
+    max_num_seqs: int,
+    evaluated_sessions: int,
+    allow_extra_ballast_sessions: bool,
+    safety_margin_blocks: int = DEFAULT_BALLAST_SAFETY_MARGIN_BLOCKS,
+    generation_tokens: int = DEFAULT_BALLAST_GENERATION_TOKENS,
+    fill_token_id: int = DEFAULT_BALLAST_FILL_TOKEN_ID,
+) -> dict[str, Any]:
+    """Plan ballast for one evaluated batch.
+
+    A small batch sits far below the demotion threshold, so the configured
+    ballast session count can make one filler longer than ``max_model_len``.
+    When this run is actually batched, add ballast sessions until each
+    filler fits, without exceeding the sequence cap. A single all-at-once
+    group keeps the configured count.
+    """
+    sessions = max(int(num_ballast_sessions), 0)
+    plan = plan_ballast_allocation(
+        kv_mode=kv_mode,
+        usable_hot_blocks=usable_hot_blocks,
+        demotion_start_utilization=demotion_start_utilization,
+        total_hot_blocks_turn1=total_hot_blocks_turn1,
+        num_ballast_sessions=sessions,
+        max_model_len=max_model_len,
+        safety_margin_blocks=safety_margin_blocks,
+        generation_tokens=generation_tokens,
+        fill_token_id=fill_token_id,
+    )
+    if not allow_extra_ballast_sessions or kv_mode != "mixed" or sessions <= 0:
+        return plan
+    session_cap = max(sessions, int(max_num_seqs) - max(int(evaluated_sessions), 0))
+    while sessions < session_cap and any(
+        "max-model-len" in reason for reason in plan["refusal_reasons"]
+    ):
+        sessions += 1
+        plan = plan_ballast_allocation(
+            kv_mode=kv_mode,
+            usable_hot_blocks=usable_hot_blocks,
+            demotion_start_utilization=demotion_start_utilization,
+            total_hot_blocks_turn1=total_hot_blocks_turn1,
+            num_ballast_sessions=sessions,
+            max_model_len=max_model_len,
+            safety_margin_blocks=safety_margin_blocks,
+            generation_tokens=generation_tokens,
+            fill_token_id=fill_token_id,
+        )
+    return plan
+
+
+def _unique_reasons(reasons: Sequence[str]) -> list[str]:
+    unique: list[str] = []
+    seen: set[str] = set()
+    for reason in reasons:
+        if reason in seen:
+            continue
+        seen.add(reason)
+        unique.append(reason)
+    return unique
+
+
+def _public_ballast_plan(ballast_plan: dict[str, Any]) -> dict[str, Any]:
+    public = {
+        key: value
+        for key, value in ballast_plan.items()
+        if key != "requests"
+    }
+    public["requests"] = [
+        {
+            "request_id": item["request_id"],
+            "planned_blocks": item["planned_blocks"],
+            "prompt_tokens": item["prompt_tokens"],
+            "generation_tokens": item["generation_tokens"],
+            "total_tokens": item["total_tokens"],
+        }
+        for item in ballast_plan["requests"]
+    ]
+    return public
+
+
 def build_capacity_report(
     plans: Sequence[PromptPlan],
     *,
@@ -778,6 +886,7 @@ def build_capacity_report(
     max_model_len: int,
     safety_margin_blocks: int = DEFAULT_BALLAST_SAFETY_MARGIN_BLOCKS,
     ballast_generation_tokens: int = DEFAULT_BALLAST_GENERATION_TOKENS,
+    accuracy_batch_size: int = 0,
 ) -> dict[str, Any]:
     per_question = [
         {
@@ -801,30 +910,91 @@ def build_capacity_report(
         None if derived_hot is None else max(derived_hot - 1, 0)
     )
     start = demotion_start_utilization
-    ballast_plan = plan_ballast_allocation(
-        kv_mode=kv_mode,
-        usable_hot_blocks=usable_hot,
-        demotion_start_utilization=start,
-        total_hot_blocks_turn1=total_hot_turn1,
-        num_ballast_sessions=num_ballast_sessions,
-        max_model_len=max_model_len,
-        safety_margin_blocks=safety_margin_blocks,
-        generation_tokens=ballast_generation_tokens,
+    batches = accuracy_batches(plans, accuracy_batch_size)
+    multiple_batches = len(batches) > 1
+    batch_rows: list[dict[str, Any]] = []
+    batch_plans: list[dict[str, Any]] = []
+    for index, batch in enumerate(batches):
+        hot = sum(plan.hot_blocks_turn1 for plan in batch)
+        complete = sum(plan.complete_historical_blocks for plan in batch)
+        ballast = plan_batch_ballast(
+            kv_mode=kv_mode,
+            usable_hot_blocks=usable_hot,
+            demotion_start_utilization=start,
+            total_hot_blocks_turn1=hot,
+            num_ballast_sessions=num_ballast_sessions,
+            max_model_len=max_model_len,
+            max_num_seqs=max_num_seqs,
+            evaluated_sessions=len(batch),
+            allow_extra_ballast_sessions=multiple_batches,
+            safety_margin_blocks=safety_margin_blocks,
+            generation_tokens=ballast_generation_tokens,
+        )
+        batch_plans.append(ballast)
+        batch_rows.append(
+            {
+                "batch_index": index,
+                "num_sessions": len(batch),
+                "session_ids": [plan.session_id for plan in batch],
+                "hot_blocks_turn1": hot,
+                "complete_historical_blocks": complete,
+                "num_ballast_sessions": ballast["num_ballast_sessions"],
+                "required_ballast_blocks": ballast["required_ballast_blocks"],
+                "estimated_peak_hot_blocks": ballast[
+                    "estimated_peak_hot_blocks"
+                ],
+                "max_request_tokens": ballast["max_request_tokens"],
+            }
+        )
+    if batch_plans:
+        selected_index = max(
+            range(len(batch_plans)),
+            key=lambda index: batch_plans[index]["estimated_peak_hot_blocks"],
+        )
+        ballast_plan = batch_plans[selected_index]
+        selected_hot = batch_rows[selected_index]["hot_blocks_turn1"]
+        selected_complete = batch_rows[selected_index][
+            "complete_historical_blocks"
+        ]
+    else:
+        ballast_plan = plan_batch_ballast(
+            kv_mode=kv_mode,
+            usable_hot_blocks=usable_hot,
+            demotion_start_utilization=start,
+            total_hot_blocks_turn1=0,
+            num_ballast_sessions=num_ballast_sessions,
+            max_model_len=max_model_len,
+            max_num_seqs=max_num_seqs,
+            evaluated_sessions=0,
+            allow_extra_ballast_sessions=False,
+            safety_margin_blocks=safety_margin_blocks,
+            generation_tokens=ballast_generation_tokens,
+        )
+        selected_hot = 0
+        selected_complete = 0
+    peak_hot = max(
+        (row["hot_blocks_turn1"] for row in batch_rows),
+        default=0,
+    )
+    peak_complete = max(
+        (row["complete_historical_blocks"] for row in batch_rows),
+        default=0,
     )
     pressure_target = ballast_plan["demotion_start_hot_blocks"]
     ballast_hot_needed = 0
     if (
         kv_mode == "mixed"
         and pressure_target is not None
-        and total_hot_turn1 < pressure_target
+        and selected_hot < pressure_target
     ):
-        ballast_hot_needed = pressure_target - total_hot_turn1
+        ballast_hot_needed = pressure_target - selected_hot
 
     reasons: list[str] = []
     if any(item["exceeds_max_model_len"] for item in per_question):
         reasons.append("at least one prompt exceeds --max-model-len")
     if any(plan.turn1_token_count <= 0 for plan in plans):
         reasons.append("a turn-1 prompt tokenized to zero tokens")
+    hot_scope = " in one batch" if multiple_batches else ""
     if kv_mode == "mixed":
         if any(plan.complete_historical_blocks <= 0 for plan in plans):
             reasons.append(
@@ -838,16 +1008,21 @@ def build_capacity_report(
             )
         else:
             assert usable_hot is not None
-            if total_hot_turn1 > usable_hot:
+            if peak_hot > usable_hot:
                 reasons.append(
-                    "evaluated turn-1 HOT blocks "
-                    f"({total_hot_turn1}) exceed usable HOT capacity "
+                    "evaluated turn-1 HOT blocks"
+                    f"{hot_scope} ({peak_hot}) exceed usable HOT capacity "
                     f"({usable_hot})"
                 )
-            if total_complete > warm_pool_blocks:
+            if peak_complete > warm_pool_blocks:
+                warm_label = (
+                    "complete historical blocks in one batch"
+                    if multiple_batches
+                    else "total complete historical blocks"
+                )
                 reasons.append(
-                    "total complete historical blocks "
-                    f"({total_complete}) exceed WARM pool ({warm_pool_blocks})"
+                    f"{warm_label} ({peak_complete}) exceed WARM pool "
+                    f"({warm_pool_blocks})"
                 )
             too_large = [
                 plan.session_id
@@ -859,24 +1034,32 @@ def build_capacity_report(
                     "a session's complete historical blocks exceed the WARM "
                     f"pool: {too_large}"
                 )
-        required_seqs = len(plans) + max(num_ballast_sessions, 0)
+        if batch_rows:
+            required_seqs = max(
+                row["num_sessions"] + max(int(row["num_ballast_sessions"]), 0)
+                for row in batch_rows
+            )
+        else:
+            required_seqs = max(num_ballast_sessions, 0)
         if required_seqs > max_num_seqs:
             reasons.append(
                 "evaluated plus ballast sessions "
                 f"({required_seqs}) exceed --max-num-seqs ({max_num_seqs})"
             )
-        reasons.extend(ballast_plan["refusal_reasons"])
+        for plan in batch_plans:
+            reasons.extend(plan["refusal_reasons"])
     elif derived_hot is not None and usable_hot is not None:
-        if total_hot_turn1 > usable_hot:
+        if peak_hot > usable_hot:
             reasons.append(
-                "evaluated turn-1 HOT blocks "
-                f"({total_hot_turn1}) exceed usable HOT capacity "
+                "evaluated turn-1 HOT blocks"
+                f"{hot_scope} ({peak_hot}) exceed usable HOT capacity "
                 f"({usable_hot})"
             )
 
+    reasons = _unique_reasons(reasons)
     peak = {
-        "evaluated_hot_blocks_after_turn1": total_hot_turn1,
-        "evaluated_complete_historical_blocks": total_complete,
+        "evaluated_hot_blocks_after_turn1": selected_hot,
+        "evaluated_complete_historical_blocks": selected_complete,
         "ballast_hot_blocks_to_reach_demotion_start": ballast_hot_needed,
         "ballast_safety_margin_blocks": ballast_plan["safety_margin_blocks"],
         "total_planned_ballast_blocks": ballast_plan[
@@ -893,29 +1076,21 @@ def build_capacity_report(
         ],
         "estimated_peak_hot_blocks": ballast_plan["estimated_peak_hot_blocks"],
         "estimated_peak_warm_blocks": (
-            total_complete if kv_mode == "mixed" else 0
+            peak_complete if kv_mode == "mixed" else 0
         ),
     }
-    public_ballast_plan = {
-        key: value
-        for key, value in ballast_plan.items()
-        if key != "requests"
-    }
-    public_ballast_plan["requests"] = [
-        {
-            "request_id": item["request_id"],
-            "planned_blocks": item["planned_blocks"],
-            "prompt_tokens": item["prompt_tokens"],
-            "generation_tokens": item["generation_tokens"],
-            "total_tokens": item["total_tokens"],
-        }
-        for item in ballast_plan["requests"]
-    ]
+    public_ballast_plan = _public_ballast_plan(ballast_plan)
     feasible = not reasons
+    reported_batch_size = 0 if accuracy_batch_size <= 0 else int(accuracy_batch_size)
     return {
         "block_size": BLOCK_SIZE,
         "kv_mode": kv_mode,
         "questions": per_question,
+        "accuracy_batch_size": reported_batch_size,
+        "num_accuracy_batches": len(batches),
+        "peak_batch_hot_blocks_turn1": peak_hot,
+        "peak_batch_complete_historical_blocks": peak_complete,
+        "accuracy_batches": batch_rows,
         "total_complete_historical_blocks": total_complete,
         "total_hot_blocks_turn1": total_hot_turn1,
         "derived_hot_block_capacity": derived_hot,

@@ -860,6 +860,84 @@ def test_capacity_preflight_reports_runtime_ballast_plan():
     ]
     assert peak["estimated_peak_hot_blocks"] == ballast["estimated_peak_hot_blocks"]
     assert report["feasible"] is True
+    assert report["num_accuracy_batches"] == 1
+    assert report["peak_batch_hot_blocks_turn1"] == report["total_hot_blocks_turn1"]
+
+
+def test_accuracy_batches_of_zero_launch_every_question_together():
+    plans = [make_plan(question_index=index, turn1_tokens=768) for index in range(10)]
+    memory_budget = {"derived_num_gpu_blocks": 6539}
+    together = build_capacity_report(
+        plans,
+        kv_mode="all-hot",
+        memory_budget=memory_budget,
+        warm_pool_blocks=0,
+        demotion_start_utilization=None,
+        num_ballast_sessions=8,
+        max_num_seqs=128,
+        max_model_len=4096,
+        accuracy_batch_size=0,
+    )
+    assert together["num_accuracy_batches"] == 1
+    assert together["peak_batch_hot_blocks_turn1"] == together["total_hot_blocks_turn1"]
+    assert together["feasible"] is True
+
+
+def test_preflight_checks_one_batch_instead_of_the_full_set():
+    plans = [make_plan(question_index=index, turn1_tokens=768) for index in range(200)]
+    memory_budget = {"derived_num_gpu_blocks": 6539}
+    common = dict(
+        memory_budget=memory_budget,
+        warm_pool_blocks=1024,
+        demotion_start_utilization=0.8,
+        num_ballast_sessions=8,
+        max_num_seqs=128,
+        max_model_len=4096,
+        safety_margin_blocks=16,
+    )
+    blocked = build_capacity_report(
+        plans,
+        kv_mode="all-hot",
+        accuracy_batch_size=0,
+        **common,
+    )
+    assert blocked["feasible"] is False
+    assert blocked["total_hot_blocks_turn1"] == 9600
+    assert any(
+        "evaluated turn-1 HOT blocks (9600)" in reason
+        for reason in blocked["refusal_reasons"]
+    )
+
+    batched = build_capacity_report(
+        plans,
+        kv_mode="all-hot",
+        accuracy_batch_size=8,
+        **common,
+    )
+    assert batched["num_accuracy_batches"] == 25
+    assert batched["peak_batch_hot_blocks_turn1"] == 8 * 48
+    assert batched["total_hot_blocks_turn1"] == 9600
+    assert batched["feasible"] is True
+    assert batched["estimated_peak_requirement"]["estimated_peak_hot_blocks"] == 384
+
+    mixed = build_capacity_report(
+        plans,
+        kv_mode="mixed",
+        accuracy_batch_size=8,
+        **common,
+    )
+    assert mixed["feasible"] is True
+    assert mixed["peak_batch_complete_historical_blocks"] == 384
+    assert mixed["peak_batch_complete_historical_blocks"] <= 1024
+    grown = max(row["num_ballast_sessions"] for row in mixed["accuracy_batches"])
+    assert grown > 8
+    assert all(
+        row["max_request_tokens"] <= 4096 for row in mixed["accuracy_batches"]
+    )
+    assert all(
+        row["num_sessions"] + row["num_ballast_sessions"] <= 128
+        for row in mixed["accuracy_batches"]
+    )
 
 
 def test_mixed_demotion_barrier_timeout_raises_instead_of_returning(monkeypatch):

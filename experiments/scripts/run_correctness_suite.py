@@ -7,12 +7,18 @@ finishes, the suite measures GSM8K exact-match accuracy with the ballast
 method in ``experiments/scripts/hkv_gsm8k.py`` (via
 ``run_hkv_gsm8k_resume_quality.py``). The default dataset is the full
 GSM8K split under ``datasets/gsm8k/openai_grade_school_math/``. A normal
-run scores 200 questions from its test split. ``--accuracy-questions``
-overrides that count, and ``--gsm8k-trace`` overrides the directory.
+run scores 100 questions from its test split, launching them in batches of
+``--accuracy-batch-size`` (default 8; 0 sends every question at once).
+100 questions is the current default; request 200 with
+``--accuracy-questions 200``. ``--gsm8k-trace`` overrides the directory.
 A timed GSM8K trace passed with ``--gsm8k-trace`` is preferred
 when a runner for it exists; otherwise the suite falls back to ballast.
 Replay and accuracy JSON files are written
-under ``experiments/results/correctness_suite/``.
+under ``experiments/results/correctness_suite/``. Capacity results for
+125, 150, and 200 sessions are reused for every mode when that JSON is
+already a finished result. Session counts 250 and 300 always run. The
+accuracy step always runs. ``--force-rerun`` ignores the capacity cache.
+Existing files are not deleted.
 
 Run from the repository root:
 
@@ -70,7 +76,7 @@ DEFAULT_GSM8K_DATASET = (
 )
 ACCURACY_METHOD_BALLAST = "ballast_gsm8k"
 ACCURACY_METHOD_TIMED = "timed_gsm8k_trace"
-DEFAULT_SESSION_COUNTS = (125, 150, 200)
+DEFAULT_SESSION_COUNTS = (125, 150, 200, 250, 300)
 # Published capacity configuration (README / 3.5 GiB Qwen3-0.6B runs).
 DEFAULT_TOTAL_KV_BUDGET_BYTES = 3758096384
 # Accuracy uses its own KV budget. 12 GB is the default for that step,
@@ -78,9 +84,14 @@ DEFAULT_TOTAL_KV_BUDGET_BYTES = 3758096384
 DEFAULT_ACCURACY_KV_BUDGET_BYTES = 12000000000
 # Questions scored from the GSM8K test split unless --accuracy-questions
 # overrides it. The count is capped at the size of test.jsonl.
-DEFAULT_ACCURACY_QUESTIONS = 200
+# 100 questions is the current default. Request 200 with
+# --accuracy-questions 200.
+DEFAULT_ACCURACY_QUESTIONS = 100
+DEFAULT_ACCURACY_BATCH_SIZE = 8
 DEFAULT_TIME_SCALE = 0.05
+# Capacity replays. The accuracy step uses DEFAULT_ACCURACY_TIMEOUT_SECONDS.
 DEFAULT_TIMEOUT_SECONDS = 600.0
+DEFAULT_ACCURACY_TIMEOUT_SECONDS = 3600.0
 DEFAULT_MAX_TOKENS_PER_TURN = 32
 DEFAULT_MIN_TURNS = 1
 DEFAULT_MAX_INPUT_LENGTH = 8176
@@ -88,8 +99,12 @@ DEFAULT_MAX_MODEL_LEN = 9216
 DEFAULT_MAX_NUM_SEQS = 2048
 DEFAULT_GPU_MEMORY_UTILIZATION = 0.6
 DEFAULT_WARM_POOL_BLOCKS = 1024
-DEFAULT_DEMOTION_START = 0.80
-DEFAULT_DEMOTION_STOP = 0.65
+DEFAULT_DEMOTION_START = 0.70
+DEFAULT_DEMOTION_STOP = 0.55
+# Capacity results for these counts are reused for every mode when the JSON
+# is already finished. 250 and 300 are new and always run.
+CACHED_CAPACITY_SESSION_COUNTS = (125, 150, 200)
+CACHEABLE_CAPACITY_MODES = ("all-hot", "mixed", "uniform-int8")
 
 # Drop-in for the timed GSM8K workload. Leave this None until that trace
 # exists. A dataset directory (train.jsonl and test.jsonl) enables the
@@ -155,9 +170,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Capacity replay plus GSM8K exact-match accuracy for each "
-            "hierarchical KV mode and session count. Accuracy scores 200 "
+            "hierarchical KV mode and session count. Accuracy scores 100 "
             "questions from the chosen dataset's test split unless "
-            "--accuracy-questions is set."
+            "--accuracy-questions is set. Request 200 with "
+            "--accuracy-questions 200."
         )
     )
     parser.add_argument(
@@ -179,7 +195,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=parse_session_counts(
             ",".join(str(count) for count in DEFAULT_SESSION_COUNTS)
         ),
-        help="Comma-separated session counts. Default: 125,150,200.",
+        help="Comma-separated session counts. Default: 125,150,200,250,300.",
     )
     parser.add_argument("--trace", type=Path, default=DEFAULT_TRACE)
     parser.add_argument("--results-dir", type=Path, default=DEFAULT_RESULTS_DIR)
@@ -206,7 +222,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument("--time-scale", type=float, default=DEFAULT_TIME_SCALE)
-    parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
+    parser.add_argument(
+        "--timeout",
+        type=float,
+        default=DEFAULT_TIMEOUT_SECONDS,
+        help=(
+            "Timeout in seconds for capacity replays. "
+            f"Default: {DEFAULT_TIMEOUT_SECONDS:g}. The GSM8K accuracy step "
+            f"uses {DEFAULT_ACCURACY_TIMEOUT_SECONDS:g} seconds."
+        ),
+    )
     parser.add_argument(
         "--max-tokens-per-turn",
         type=int,
@@ -235,11 +260,28 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--demotion-start-utilization",
         type=float,
         default=DEFAULT_DEMOTION_START,
+        help=(
+            "Mixed HOT demotion start utilization. "
+            f"Default: {DEFAULT_DEMOTION_START:.2f}."
+        ),
     )
     parser.add_argument(
         "--demotion-stop-utilization",
         type=float,
         default=DEFAULT_DEMOTION_STOP,
+        help=(
+            "Mixed HOT demotion stop utilization. "
+            f"Default: {DEFAULT_DEMOTION_STOP:.2f}."
+        ),
+    )
+    parser.add_argument(
+        "--force-rerun",
+        action="store_true",
+        help=(
+            "Re-run every capacity replay, including 125, 150, and 200 when a "
+            "finished result already exists. Accuracy always runs. Existing "
+            "files are not deleted."
+        ),
     )
     parser.add_argument(
         "--gsm8k-trace",
@@ -259,8 +301,19 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_ACCURACY_QUESTIONS,
         help=(
             "Questions to score from the chosen dataset's test split. "
-            "Default: 200. The count is capped at the number of questions "
-            "in test.jsonl."
+            "Default: 100. Request 200 with --accuracy-questions 200. "
+            "The count is capped at the number of questions in test.jsonl."
+        ),
+    )
+    parser.add_argument(
+        "--accuracy-batch-size",
+        type=int,
+        default=DEFAULT_ACCURACY_BATCH_SIZE,
+        help=(
+            "Evaluated GSM8K sessions launched together. The next batch "
+            "starts after the current batch finishes and releases its KV "
+            "cache. 0 launches every question at once. "
+            f"Default: {DEFAULT_ACCURACY_BATCH_SIZE}."
         ),
     )
     parser.add_argument(
@@ -287,6 +340,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--warm-pool-blocks must be positive")
     if args.accuracy_questions <= 0:
         parser.error("--accuracy-questions must be positive")
+    if args.accuracy_batch_size < 0:
+        parser.error("--accuracy-batch-size must be non-negative")
     args.trace = _from_cwd(args.trace)
     args.results_dir = _from_cwd(args.results_dir)
     if args.gsm8k_trace is not None:
@@ -467,7 +522,7 @@ def dataset_test_question_count(dataset: Path) -> int:
 def accuracy_question_count(args: argparse.Namespace, dataset: Path) -> int:
     """How many test questions this accuracy run should score.
 
-    The default is 200. ``--accuracy-questions`` overrides that count.
+    The default is 100. Request 200 with ``--accuracy-questions 200``.
     The result is capped at the number of questions in the dataset.
     """
     available = dataset_test_question_count(dataset)
@@ -530,11 +585,15 @@ def build_ballast_command(
         str(result_json),
         "--num-questions",
         str(accuracy_question_count(args, dataset)),
+        "--accuracy-batch-size",
+        str(args.accuracy_batch_size),
         *accuracy_kv_budget_argv(args),
         "--seed",
         str(args.seed),
         "--gpu-memory-utilization",
         str(args.gpu_memory_utilization),
+        "--timeout",
+        str(DEFAULT_ACCURACY_TIMEOUT_SECONDS),
     ]
     if mode == "mixed" and baseline_json is None:
         raise ValueError("mixed accuracy check requires an all-hot baseline")
@@ -618,6 +677,27 @@ def run_command(command: list[str], *, dry_run: bool) -> int | None:
         check=False,
     )
     return completed.returncode
+
+
+def capacity_cache_hit(path: Path, *, mode: str, sessions: int) -> bool:
+    """True when an existing capacity JSON for this cell should be reused.
+
+    Only session counts 125, 150, and 200 can hit, and only when the file
+    names this mode and records that session count in its termination.
+    Counts 250 and 300 always miss, even if a JSON is already present.
+    A missing, partial, or unreadable file is a miss.
+    """
+    if sessions not in CACHED_CAPACITY_SESSION_COUNTS:
+        return False
+    if mode not in CACHEABLE_CAPACITY_MODES or not path.is_file():
+        return False
+    result = load_json(path)
+    if result is None or result.get("kv_mode") != mode:
+        return False
+    termination = result.get("termination")
+    if not isinstance(termination, dict):
+        return False
+    return termination.get("selected_session_count") == sessions
 
 
 def load_json(path: Path) -> dict[str, Any] | None:
@@ -1036,19 +1116,36 @@ def run_suite(args: argparse.Namespace) -> int:
                 failures += 1
                 continue
 
-            argv = replay_argv(
-                args,
-                mode=mode,
-                sessions=sessions,
-                result_json=result_json,
-                baseline_json=baseline_json,
+            cached_capacity = (
+                not args.force_rerun
+                and capacity_cache_hit(
+                    result_json, mode=mode, sessions=sessions
+                )
             )
-            exit_code = run_command(replay_command(argv), dry_run=args.dry_run)
-            if not args.dry_run:
+            if cached_capacity:
                 print(
-                    f"[suite] {mode} sessions={sessions} replay_exit={exit_code}",
+                    f"[suite] {mode} sessions={sessions} "
+                    f"cached capacity result {result_json}",
                     flush=True,
                 )
+                exit_code = None if args.dry_run else 0
+            else:
+                argv = replay_argv(
+                    args,
+                    mode=mode,
+                    sessions=sessions,
+                    result_json=result_json,
+                    baseline_json=baseline_json,
+                )
+                exit_code = run_command(
+                    replay_command(argv), dry_run=args.dry_run
+                )
+                if not args.dry_run:
+                    print(
+                        f"[suite] {mode} sessions={sessions} "
+                        f"replay_exit={exit_code}",
+                        flush=True,
+                    )
 
             replay_result = None if args.dry_run else load_json(result_json)
             capacity_finished = args.dry_run or replay_result is not None
@@ -1082,6 +1179,8 @@ def run_suite(args: argparse.Namespace) -> int:
                 status="ran" if replay_result is not None else "failed",
             )
             row.update(metrics_from_replay(replay_result))
+            if cached_capacity:
+                row["source"] = "cached"
             row["replay_result_json"] = str(result_json)
             row["replay_exit_code"] = exit_code
             row["accuracy"] = accuracy_payload

@@ -22,6 +22,7 @@ from experiments.scripts.hkv_gsm8k import (
     Gsm8kSubset,
     PromptPlan,
     SessionQuality,
+    accuracy_batches,
     build_capacity_report,
     build_prompt_plans,
     complete_blocks_are_warm,
@@ -30,6 +31,7 @@ from experiments.scripts.hkv_gsm8k import (
     load_gsm8k_subset,
     mixed_exclusion_reason,
     pair_quality,
+    plan_batch_ballast,
     prompt_fingerprint_fields,
     quality_summary,
     score_generated_text,
@@ -60,6 +62,9 @@ RESUME_PROGRESS_DEBUG_ENV = "HKV_DEBUG_RESUME_PROGRESS"
 # comparison serializes turn-2 resume instead of disabling async scheduling.
 GSM8K_ASYNC_SCHEDULING = True
 GSM8K_SEQUENTIAL_RESUME = True
+# Questions are scored in groups so turn-1 HOT demand is one batch, not the
+# whole set. 0 restores the historical all-at-once launch.
+DEFAULT_ACCURACY_BATCH_SIZE = 8
 
 
 class MixedDemotionBarrierTimeout(TimeoutError):
@@ -258,6 +263,7 @@ def build_experiment_fingerprint(
             "max_num_seqs": args.max_num_seqs,
         },
         "num_ballast_sessions": args.num_ballast_sessions,
+        "accuracy_batch_size": int(getattr(args, "accuracy_batch_size", 0)),
         "attention_backend": ATTENTION_BACKEND,
         "dtype": MODEL_DTYPE,
         "topology_assumptions": TOPOLOGY_ASSUMPTIONS,
@@ -866,6 +872,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--baseline-json", type=Path)
     parser.add_argument("--model", default=SUPPORTED_BUDGET_MODEL)
     parser.add_argument("--num-questions", type=int, default=4)
+    parser.add_argument(
+        "--accuracy-batch-size",
+        type=int,
+        default=DEFAULT_ACCURACY_BATCH_SIZE,
+        help=(
+            "Evaluated sessions to run at a time. The next batch starts "
+            "after the current batch finishes turn 2 and releases its KV "
+            "cache. 0 runs every question at once. "
+            f"Default: {DEFAULT_ACCURACY_BATCH_SIZE}."
+        ),
+    )
     parser.add_argument("--num-shots", type=int, default=5)
     parser.add_argument("--start-index", type=int, default=0)
     parser.add_argument("--shot-start-index", type=int, default=0)
@@ -901,6 +918,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
 
     if args.num_questions <= 0 or args.num_shots < 0:
         parser.error("question and shot counts are invalid")
+    if args.accuracy_batch_size < 0:
+        parser.error("--accuracy-batch-size must be non-negative")
     if args.max_tokens <= 0 or args.seed < 0:
         parser.error("max tokens must be positive and seed non-negative")
     if args.max_model_len <= 0 or args.max_num_seqs <= 0:
@@ -974,6 +993,7 @@ def prepare_workload(
         max_model_len=args.max_model_len,
         safety_margin_blocks=args.ballast_safety_margin_blocks,
         ballast_generation_tokens=DEFAULT_BALLAST_GENERATION_TOKENS,
+        accuracy_batch_size=args.accuracy_batch_size,
     )
     return subset, plans, memory_budget, capacity
 
@@ -1045,6 +1065,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "test_sha256": subset.test_sha256,
             "num_questions": args.num_questions,
             "num_shots": args.num_shots,
+            "accuracy_batch_size": args.accuracy_batch_size,
         },
         "capacity": capacity,
         "experiment_fingerprint": fingerprint,
@@ -1078,13 +1099,13 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     sequential_resume_order: list[str] = []
     states = [EvaluatedSessionState(plan=plan) for plan in plans]
     eos_token_ids = _eos_token_ids_from_tokenizer(tokenizer)
-    ballast_plan = capacity["ballast_plan"]
-    ballast_specs = [
-        item
-        for item in ballast_plan["requests"]
-        if item["planned_blocks"] > 0
-    ]
-    ballast_ids = [item["request_id"] for item in ballast_specs]
+    plan_groups = accuracy_batches(plans, args.accuracy_batch_size)
+    state_groups: list[list[EvaluatedSessionState]] = []
+    offset = 0
+    for plan_group in plan_groups:
+        state_groups.append(states[offset : offset + len(plan_group)])
+        offset += len(plan_group)
+    multiple_batches = len(state_groups) > 1
     observation = {
         "samples": 0,
         "warm_observed": False,
@@ -1109,105 +1130,155 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     validation_errors: list[str] = []
     evaluated_tasks: list[asyncio.Task] = []
     ballast_tasks: list[asyncio.Task] = []
+    mixed_stats: dict[str, Any] = {}
+    final_state = None
     baseline = None
     if args.baseline_json:
         baseline = json.loads(args.baseline_json.read_text(encoding="utf-8"))
     try:
-        evaluated_tasks = [
-            asyncio.create_task(
-                run_evaluated_session(
-                    engine,
-                    state,
-                    seed=args.seed,
-                    max_tokens=args.max_tokens,
-                    retain_event=retain_event,
-                    tracker=sequential_tracker,
-                    eos_token_ids=eos_token_ids,
-                )
+        for batch_index, group in enumerate(state_groups):
+            retain_event = asyncio.Event()
+            ballast_hold_event = asyncio.Event()
+            print(
+                f"[gsm8k] batch {batch_index + 1}/{len(state_groups)} "
+                f"sessions={len(group)}",
+                flush=True,
             )
-            for state in states
-        ]
-        await wait_for_turn1(states, args.timeout)
-        ballast_tasks = [
-            asyncio.create_task(
-                run_ballast_session(
-                    engine,
-                    item["request_id"],
-                    exact_length_token_ids(
-                        item["prompt_tokens"],
-                        fill_token_id=ballast_plan["fill_token_id"],
-                    ),
-                    args.seed,
-                    item["generation_tokens"],
-                    ballast_hold_event,
-                )
+            ballast_plan = plan_batch_ballast(
+                kv_mode=args.kv_mode,
+                usable_hot_blocks=capacity["usable_hot_blocks"],
+                demotion_start_utilization=args.demotion_start_utilization,
+                total_hot_blocks_turn1=sum(
+                    state.plan.hot_blocks_turn1 for state in group
+                ),
+                num_ballast_sessions=args.num_ballast_sessions,
+                max_model_len=args.max_model_len,
+                max_num_seqs=args.max_num_seqs,
+                evaluated_sessions=len(group),
+                allow_extra_ballast_sessions=multiple_batches,
+                safety_margin_blocks=args.ballast_safety_margin_blocks,
+                generation_tokens=DEFAULT_BALLAST_GENERATION_TOKENS,
             )
-            for item in ballast_specs
-        ]
-        if mixed:
-            await wait_mixed_demotion_barrier(
+            if ballast_plan["refusal_reasons"]:
+                raise RuntimeError(
+                    "batch ballast plan is infeasible: "
+                    + "; ".join(ballast_plan["refusal_reasons"])
+                )
+            ballast_specs = [
+                item
+                for item in ballast_plan["requests"]
+                if item["planned_blocks"] > 0
+            ]
+            ballast_ids = [
+                f"{item['request_id']}-b{batch_index:03d}"
+                for item in ballast_specs
+            ]
+            evaluated_tasks = [
+                asyncio.create_task(
+                    run_evaluated_session(
+                        engine,
+                        state,
+                        seed=args.seed,
+                        max_tokens=args.max_tokens,
+                        retain_event=retain_event,
+                        tracker=sequential_tracker,
+                        eos_token_ids=eos_token_ids,
+                    )
+                )
+                for state in group
+            ]
+            await wait_for_turn1(group, args.timeout)
+            ballast_tasks = [
+                asyncio.create_task(
+                    run_ballast_session(
+                        engine,
+                        request_id,
+                        exact_length_token_ids(
+                            item["prompt_tokens"],
+                            fill_token_id=ballast_plan["fill_token_id"],
+                        ),
+                        args.seed,
+                        item["generation_tokens"],
+                        ballast_hold_event,
+                    )
+                )
+                for request_id, item in zip(ballast_ids, ballast_specs)
+            ]
+            if mixed:
+                await wait_mixed_demotion_barrier(
+                    engine,
+                    group,
+                    timeout=args.demotion_timeout,
+                    poll_interval=args.metrics_interval,
+                    ballast_plan=ballast_plan,
+                    ballast_ids=ballast_ids,
+                    ballast_tasks=ballast_tasks,
+                )
+            else:
+                await asyncio.sleep(min(args.metrics_interval, 0.1))
+            await sample_hkv_observation(engine, observation)
+            await abort_ballast(engine, ballast_ids, ballast_tasks)
+            ballast_tasks = []
+            released = await wait_ballast_released(
                 engine,
-                states,
-                timeout=args.demotion_timeout,
-                poll_interval=args.metrics_interval,
-                ballast_plan=ballast_plan,
-                ballast_ids=ballast_ids,
-                ballast_tasks=ballast_tasks,
+                set(ballast_ids),
+                args.cleanup_timeout,
             )
-        else:
-            await asyncio.sleep(min(args.metrics_interval, 0.1))
-        await sample_hkv_observation(engine, observation)
-        await abort_ballast(engine, ballast_ids, ballast_tasks)
-        ballast_tasks = []
-        released = await wait_ballast_released(
-            engine,
-            set(ballast_ids),
-            args.cleanup_timeout,
-        )
-        update_observation(observation, released)
-        if mixed and not released.get("allocator_consistent", True):
-            validation_errors.append(
-                "allocator became inconsistent after ballast release"
+            update_observation(observation, released)
+            if mixed and not released.get("allocator_consistent", True):
+                validation_errors.append(
+                    "allocator became inconsistent after ballast release"
+                )
+
+            async def inspect_before_resume(
+                state: EvaluatedSessionState,
+            ) -> dict[str, Any]:
+                return await inspect_request(engine, state.plan.session_id)
+
+            sequential_resume_order = await resume_turn2_sequentially(
+                group,
+                inspect_before_resume=inspect_before_resume,
+                kv_mode=args.kv_mode,
+                timeout=args.timeout,
+                validation_errors=validation_errors,
+                tasks=evaluated_tasks,
+                order=sequential_resume_order,
             )
-
-        async def inspect_before_resume(state: EvaluatedSessionState) -> dict[str, Any]:
-            return await inspect_request(engine, state.plan.session_id)
-
-        sequential_resume_order = await resume_turn2_sequentially(
-            states,
-            inspect_before_resume=inspect_before_resume,
-            kv_mode=args.kv_mode,
-            timeout=args.timeout,
-            validation_errors=validation_errors,
-            tasks=evaluated_tasks,
-            order=sequential_resume_order,
-        )
+            mixed_stats.update(await inspect_mixed_read_stats(engine))
+            retain_event.set()
+            await asyncio.wait_for(
+                asyncio.gather(*evaluated_tasks),
+                timeout=args.timeout,
+            )
+            evaluated_tasks = []
+            final_state = await drain_warm_residency(
+                engine,
+                observation,
+                args.cleanup_timeout,
+            )
+            if (
+                mixed
+                and not observation.get("cleanup_complete")
+                and batch_index + 1 < len(state_groups)
+            ):
+                raise RuntimeError(
+                    "WARM residency was not released after batch "
+                    f"{batch_index}"
+                )
         if sequential_tracker.overlap_events or sequential_tracker.max_active > 1:
             validation_errors.append(
                 "turn-2 resumes overlapped: "
                 + repr(list(sequential_tracker.overlap_events))
             )
-        retain_event.set()
-        await asyncio.wait_for(
-            asyncio.gather(*evaluated_tasks),
-            timeout=args.timeout,
-        )
-        mixed_stats = await inspect_mixed_read_stats(engine)
         await sample_hkv_observation(engine, observation)
-        final_state = await drain_warm_residency(
-            engine,
-            observation,
-            args.cleanup_timeout,
-        )
     except Exception as exc:
         validation_errors.append(f"{type(exc).__name__}: {exc}")
-        mixed_stats = {}
-        final_state = None
         for state in states:
             state.resume_event.set()
             state.turn2_start_event.set()
             state.turn2_done.set()
         retain_event.set()
+        ballast_hold_event.set()
         for task in evaluated_tasks + ballast_tasks:
             if not task.done():
                 task.cancel()
@@ -1218,9 +1289,9 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 return_exceptions=True,
             )
         try:
-            mixed_stats = await inspect_mixed_read_stats(engine)
+            mixed_stats.update(await inspect_mixed_read_stats(engine))
         except Exception:
-            mixed_stats = {}
+            pass
         try:
             final_state = await inspect_worker(engine)
             observation["allocator_consistent"] &= bool(
@@ -1282,6 +1353,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "start_index": args.start_index,
             "num_questions": args.num_questions,
             "num_shots": args.num_shots,
+            "accuracy_batch_size": args.accuracy_batch_size,
             "shot_start_index": args.shot_start_index,
             "shot_indices": [shot.index for shot in subset.shots],
         },
@@ -1289,6 +1361,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "engine_configuration": {
             "async_scheduling": GSM8K_ASYNC_SCHEDULING,
             "sequential_resume": GSM8K_SEQUENTIAL_RESUME,
+            "accuracy_batch_size": args.accuracy_batch_size,
             "enable_prefix_caching": False,
             "enforce_eager": True,
         },

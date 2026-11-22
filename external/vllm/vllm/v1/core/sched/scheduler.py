@@ -91,6 +91,7 @@ _KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS = 16
 # _plan_kv_state_transition: record a pending tier move and its blocks.
 # _validate_kv_cache_transition_results: commit a move or back off on failure.
 # _evict_idle_sessions_for_admission: abort oldest idle sessions to free HOT.
+#     WARM-backed idle sessions stay eligible after their HOT blocks are gone.
 # _free_request, _free_blocks, _free_request_blocks, _drain_deferred_frees:
 #     return KV blocks now, or defer while a GPU write may still be in flight.
 
@@ -2520,7 +2521,10 @@ class Scheduler(SchedulerInterface):
 
         Demotion remains the first response: a pending HOT→WARM transition
         keeps its session, and eviction waits while any such transition is
-        still in flight. Running requests are not candidates. Returns True
+        still in flight. Running requests are not candidates. A session whose
+        HOT blocks were already committed to WARM is still a candidate;
+        ``finish_requests`` frees any HOT blocks it still holds and publishes
+        the request id so the worker releases its WARM slots. Returns True
         when at least one session was finished.
         """
         batch_limit = self.kv_cache_idle_session_eviction_batch
@@ -2548,14 +2552,22 @@ class Scheduler(SchedulerInterface):
 
         ranked: list[tuple[Request, int]] = []
         total_releasable = 0
+        warm_backed_present = False
         for request in candidates:
             hot_blocks = self._releasable_hot_blocks(request.request_id)
-            if hot_blocks <= 0:
+            # After a HOT→WARM commit the block table holds nulls, so
+            # _releasable_hot_blocks is 0. The session still owns WARM slots.
+            warm_backed = request.kv_cache_state is KVBlockState.WARM
+            if hot_blocks <= 0 and not warm_backed:
                 continue
             ranked.append((request, hot_blocks))
             total_releasable += hot_blocks
-        # Aborting every idle session still cannot admit this request.
-        if total_releasable < shortfall:
+            warm_backed_present = warm_backed_present or warm_backed
+        # All-hot and uniform-int8 never leave a session in WARM. If every
+        # remaining idle session cannot cover the shortfall, aborting them
+        # cannot admit this request. Demoted sessions must still be aborted
+        # so their WARM slots are reclaimed and admission can proceed.
+        if total_releasable < shortfall and not warm_backed_present:
             return False
 
         chosen: list[Request] = []
