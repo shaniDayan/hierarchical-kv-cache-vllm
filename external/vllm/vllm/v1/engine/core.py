@@ -758,6 +758,19 @@ class EngineCore:
         """Return whether the scheduler is in any pause state."""
         return self.scheduler.pause_state != PauseState.UNPAUSED
 
+    def get_concurrent_session_observation(self) -> dict[str, Any]:
+        """Return the scheduler's peak concurrency and downsampled series.
+
+        Read-only. Does not change scheduling, eviction, or demotion.
+        """
+        observe = getattr(self.scheduler, "concurrent_session_observation", None)
+        if observe is None:
+            return {
+                "max_concurrent_sessions": 0,
+                "concurrent_session_samples": [],
+            }
+        return observe()
+
     def sleep(self, level: int = 1, mode: PauseMode = "abort") -> None | Future:
         """Put the engine to sleep at the specified level.
 

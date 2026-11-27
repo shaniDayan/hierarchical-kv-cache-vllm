@@ -1,7 +1,7 @@
 """Replay Qwen-Bailian chat sessions through vLLM streaming input."""
 
 # parse_args: modes, session filters, trace path, and budget checks.
-# derive_persistent_kv_budget: HOT block count and on-demand WARM bytes.
+# derive_persistent_kv_budget: reserve the Mixed WARM pool, then size HOT.
 # build_engine_args_kwargs: engine settings for the selected KV mode.
 # create_engine: build the AsyncLLM engine for one Bailian replay.
 # run_session: replay one session and resubmit after an idle eviction.
@@ -70,19 +70,48 @@ def hot_bytes_per_block() -> int:
     )
 
 
-def warm_bytes_per_slot() -> int:
+def warm_dtype_name(value: str | None) -> str:
+    """Normalize a WARM dtype flag to ``int8`` or ``int4``."""
+    raw = (value or "int8").strip().lower()
+    if raw in {"int8", "int8_per_token_head"}:
+        return "int8"
+    if raw in {"int4", "int4_per_token_head"}:
+        return "int4"
+    raise ValueError(f"WARM dtype must be 'int8' or 'int4'; got {value!r}")
+
+
+def warm_token_head_bytes(warm_dtype: str = "int8") -> int:
+    """Bytes for one K or V head in one token, including the FP32 scale.
+
+    INT8 stores ``head_dim`` bytes plus 4 scale bytes. INT4 packs the
+    head into ``head_dim // 2`` bytes and keeps the same 4-byte scale.
+    """
+    dtype_name = warm_dtype_name(warm_dtype)
+    if dtype_name == "int8":
+        return (QWEN_HEAD_DIM + WARM_INLINE_SCALE_BYTES) * WARM_DTYPE_BYTES
+    if QWEN_HEAD_DIM % 8 != 0:
+        raise ValueError(
+            "INT4 WARM requires a head size divisible by 8; "
+            f"got {QWEN_HEAD_DIM}"
+        )
+    return QWEN_HEAD_DIM // 2 + WARM_INLINE_SCALE_BYTES
+
+
+def warm_bytes_per_slot(warm_dtype: str = "int8") -> int:
     return (
         QWEN_ATTENTION_LAYERS
         * 2
         * BLOCK_SIZE
         * QWEN_KV_HEADS
-        * (QWEN_HEAD_DIM + WARM_INLINE_SCALE_BYTES)
-        * WARM_DTYPE_BYTES
+        * warm_token_head_bytes(warm_dtype)
     )
 
 
-def warm_pool_storage_bytes(warm_pool_blocks: int) -> int:
-    return warm_pool_blocks * warm_bytes_per_slot()
+def warm_pool_storage_bytes(
+    warm_pool_blocks: int,
+    warm_dtype: str = "int8",
+) -> int:
+    return warm_pool_blocks * warm_bytes_per_slot(warm_dtype)
 
 
 def warm_slot_table_storage_bytes(
@@ -142,8 +171,18 @@ def derive_persistent_kv_budget(args: argparse.Namespace) -> dict[str, Any]:
         "enforce_eager": True,
         "topology": TOPOLOGY_ASSUMPTIONS,
     }
+    requested_warm_dtype = warm_dtype_name(getattr(args, "warm_dtype", None))
+    if requested_warm_dtype != "int8" and args.kv_mode != "mixed":
+        raise ValueError("--warm-dtype is valid only in mixed mode")
+    warm_dtype = requested_warm_dtype if args.kv_mode == "mixed" else "int8"
     hot_block_bytes = hot_bytes_per_block()
-    warm_slot_bytes = warm_bytes_per_slot()
+    warm_slot_bytes = warm_bytes_per_slot(warm_dtype)
+    layout["warm_dtype"] = warm_dtype
+    layout["warm_dtype_bytes"] = (
+        WARM_DTYPE_BYTES if warm_dtype == "int8" else 1
+    )
+    layout["warm_packed_values_per_byte"] = 1 if warm_dtype == "int8" else 2
+    layout["warm_bytes_per_token_head"] = warm_token_head_bytes(warm_dtype)
     common = {
         "total_kv_budget_bytes": total_budget,
         "max_num_seqs": args.max_num_seqs,
@@ -218,52 +257,63 @@ def derive_persistent_kv_budget(args: argparse.Namespace) -> dict[str, Any]:
         raise ValueError(
             "mixed explicit budgeting requires positive --warm-pool-blocks"
         )
-    # --warm-pool-blocks is the maximum WARM size to allocate on demand.
-    # Startup HOT capacity matches all-hot: the pool, slot table, and
-    # HOT→WARM maps are not subtracted until demotion actually runs.
-    on_demand_warm_blocks = args.warm_pool_blocks if mixed else 0
-    on_demand_warm_bytes = (
-        warm_pool_storage_bytes(on_demand_warm_blocks) if mixed else 0
+    # Mixed splits the one persistent budget at engine start. The WARM pool
+    # and slot table are fixed, and each HOT block also needs one INT32
+    # HOT→WARM map entry per layer. Those bytes are subtracted before HOT
+    # is sized. The pool itself is still allocated on the first demotion.
+    #
+    # num_gpu_blocks = (total - warm_pool - slot_table)
+    #                  // (hot_bytes_per_block + map_bytes_per_hot_block)
+    # hot_allocation = num_gpu_blocks * hot_bytes_per_block
+    warm_bytes = (
+        warm_pool_storage_bytes(args.warm_pool_blocks, warm_dtype)
+        if mixed
+        else 0
     )
-    on_demand_slot_table_bytes = (
+    slot_table_bytes = (
         warm_slot_table_storage_bytes(args.max_model_len, args.max_num_seqs)
         if mixed
         else 0
     )
-    on_demand_fixed_bytes = on_demand_warm_bytes + on_demand_slot_table_bytes
-    if mixed and on_demand_fixed_bytes >= total_budget:
+    fixed_mixed_bytes = warm_bytes + slot_table_bytes
+    if mixed and fixed_mixed_bytes >= total_budget:
         raise ValueError(
-            "mixed on-demand WARM pool and slot table require "
-            f"{on_demand_fixed_bytes} bytes, which must be less than the "
+            "mixed WARM pool and slot table require "
+            f"{fixed_mixed_bytes} bytes, which must be less than the "
             f"configured total KV budget {total_budget}"
         )
-
-    num_gpu_blocks = total_budget // hot_block_bytes
+    map_bytes_per_hot_block = (
+        QWEN_ATTENTION_LAYERS * INT32_BYTES if mixed else 0
+    )
+    bytes_per_budgeted_block = hot_block_bytes + map_bytes_per_hot_block
+    num_gpu_blocks = (
+        total_budget - fixed_mixed_bytes
+    ) // bytes_per_budgeted_block
     if num_gpu_blocks <= 0:
         raise ValueError(
             "configured total KV budget derives no usable HOT blocks: "
-            f"total={total_budget}, bytes_per_block={hot_block_bytes}"
+            f"total={total_budget}, fixed_mixed={fixed_mixed_bytes}, "
+            f"bytes_per_budgeted_block={bytes_per_budgeted_block}"
         )
 
     hot_budget_bytes = num_gpu_blocks * hot_block_bytes
-    on_demand_map_bytes = (
-        num_gpu_blocks * QWEN_ATTENTION_LAYERS * INT32_BYTES if mixed else 0
-    )
+    map_bytes = num_gpu_blocks * map_bytes_per_hot_block
+    actual_total = hot_budget_bytes + map_bytes + fixed_mixed_bytes
     return {
         **common,
         "derived_num_gpu_blocks": num_gpu_blocks,
         "derived_hot_kv_budget_bytes": hot_budget_bytes,
-        "derived_warm_kv_storage_bytes": 0,
-        "derived_hot_to_warm_map_storage_bytes": 0,
-        "derived_warm_slot_table_storage_bytes": 0,
-        "derived_actual_persistent_kv_bytes": hot_budget_bytes,
-        "derived_budget_slack_bytes": total_budget - hot_budget_bytes,
-        "block_rounding_tolerance_bytes": hot_block_bytes - 1,
+        "derived_warm_kv_storage_bytes": warm_bytes,
+        "derived_hot_to_warm_map_storage_bytes": map_bytes,
+        "derived_warm_slot_table_storage_bytes": slot_table_bytes,
+        "derived_actual_persistent_kv_bytes": actual_total,
+        "derived_budget_slack_bytes": total_budget - actual_total,
+        "block_rounding_tolerance_bytes": bytes_per_budgeted_block - 1,
         "warm_pool_allocation": "on_demand" if mixed else "none",
-        "on_demand_warm_pool_blocks": on_demand_warm_blocks,
-        "on_demand_warm_kv_storage_bytes": on_demand_warm_bytes,
-        "on_demand_hot_to_warm_map_storage_bytes": on_demand_map_bytes,
-        "on_demand_warm_slot_table_storage_bytes": on_demand_slot_table_bytes,
+        "on_demand_warm_pool_blocks": args.warm_pool_blocks if mixed else 0,
+        "on_demand_warm_kv_storage_bytes": warm_bytes,
+        "on_demand_hot_to_warm_map_storage_bytes": map_bytes,
+        "on_demand_warm_slot_table_storage_bytes": slot_table_bytes,
     }
 
 
@@ -867,35 +917,25 @@ def validate_runtime_memory_accounting(
         ],
         "budget_slack_bytes": budget["derived_budget_slack_bytes"],
     }
-    # A mixed run that never demotes matches the startup budget (WARM bytes
-    # stay 0). After the demotion threshold is crossed, the on-demand pool
-    # is extra persistent memory and is allowed to exceed the HOT budget.
-    warm_allocated = (
+    # The derived budget already includes the reserved WARM pool. Until the
+    # first demotion those tensors are absent, so startup accounting is HOT
+    # only. After allocation the resident total must match the reservation
+    # and stay inside the configured budget.
+    warm_not_allocated = (
         budget.get("warm_pool_allocation") == "on_demand"
-        and runtime["warm_kv_storage_bytes"]
-        == budget.get("on_demand_warm_kv_storage_bytes")
-        and budget.get("on_demand_warm_kv_storage_bytes", 0) > 0
+        and runtime["warm_kv_storage_bytes"] == 0
+        and runtime["hot_to_warm_map_storage_bytes"] == 0
+        and runtime["warm_slot_table_storage_bytes"] == 0
     )
-    allow_over_budget = False
-    if warm_allocated:
-        map_bytes = budget["on_demand_hot_to_warm_map_storage_bytes"]
-        slot_bytes = budget["on_demand_warm_slot_table_storage_bytes"]
-        actual = (
-            budget["derived_hot_kv_budget_bytes"]
-            + budget["on_demand_warm_kv_storage_bytes"]
-            + map_bytes
-            + slot_bytes
-        )
-        expected["warm_kv_storage_bytes"] = budget[
-            "on_demand_warm_kv_storage_bytes"
-        ]
-        expected["hot_to_warm_map_storage_bytes"] = map_bytes
-        expected["warm_slot_table_storage_bytes"] = slot_bytes
-        expected["actual_persistent_kv_bytes"] = actual
+    if warm_not_allocated:
+        hot_bytes = budget["derived_hot_kv_budget_bytes"]
+        expected["warm_kv_storage_bytes"] = 0
+        expected["hot_to_warm_map_storage_bytes"] = 0
+        expected["warm_slot_table_storage_bytes"] = 0
+        expected["actual_persistent_kv_bytes"] = hot_bytes
         expected["budget_slack_bytes"] = (
-            budget["total_kv_budget_bytes"] - actual
+            budget["total_kv_budget_bytes"] - hot_bytes
         )
-        allow_over_budget = True
     differences = {
         field_name: {
             "expected": expected_value,
@@ -905,13 +945,18 @@ def validate_runtime_memory_accounting(
         if runtime[field_name] != expected_value
     }
     total_budget = budget["total_kv_budget_bytes"]
-    if (
-        not allow_over_budget
-        and runtime["actual_persistent_kv_bytes"] > total_budget
-    ):
+    if runtime["actual_persistent_kv_bytes"] > total_budget:
         differences["configured_total_kv_budget_bytes"] = {
             "expected_maximum": total_budget,
             "actual": runtime["actual_persistent_kv_bytes"],
+        }
+    if (
+        runtime["budget_slack_bytes"] is not None
+        and runtime["budget_slack_bytes"] < 0
+    ):
+        differences["budget_slack_bytes"] = {
+            "expected_minimum": 0,
+            "actual": runtime["budget_slack_bytes"],
         }
     if differences:
         return [
@@ -919,6 +964,32 @@ def validate_runtime_memory_accounting(
             f"budget derivation: {differences}"
         ]
     return []
+
+
+async def read_concurrent_session_observation(engine: Any) -> dict[str, Any]:
+    """Fetch the scheduler's peak and downsampled concurrency series."""
+    payload = await engine.engine_core.call_utility_async(
+        "get_concurrent_session_observation"
+    )
+    if not isinstance(payload, dict):
+        raise RuntimeError(
+            "concurrent session observation was not a JSON object"
+        )
+    maximum = payload.get("max_concurrent_sessions")
+    samples = payload.get("concurrent_session_samples")
+    if not isinstance(maximum, int) or isinstance(maximum, bool):
+        raise RuntimeError(
+            "concurrent session observation is missing max_concurrent_sessions"
+        )
+    if not isinstance(samples, list):
+        raise RuntimeError(
+            "concurrent session observation is missing "
+            "concurrent_session_samples"
+        )
+    return {
+        "max_concurrent_sessions": maximum,
+        "concurrent_session_samples": samples,
+    }
 
 
 async def observe_hkv(
@@ -1401,6 +1472,10 @@ def build_experiment_config(args: argparse.Namespace) -> dict[str, Any]:
     if uniform_int8:
         hkv_settings["uniform_int8_baseline"] = True
         hkv_settings["kv_cache_dtype"] = "int8_per_token_head"
+    if mixed:
+        hkv_settings["warm_dtype"] = warm_dtype_name(
+            getattr(args, "warm_dtype", None)
+        )
     return {
         "experiment_mode": args.experiment_mode,
         "kv_mode": args.kv_mode,
@@ -1754,6 +1829,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     shutdown_complete_perf: float | None = None
     timed_out = False
     timeout_snapshot: dict[str, Any] | None = None
+    concurrent_fetch_error: BaseException | None = None
     session_results: list[SessionResult] = []
     lateness: list[float] = []
     final_state: dict[str, Any] | None = None
@@ -1846,10 +1922,25 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         stop_observer.set()
         if observer is not None:
             await observer
+        try:
+            concurrent_observation = await read_concurrent_session_observation(
+                engine
+            )
+            observation["max_concurrent_sessions"] = concurrent_observation[
+                "max_concurrent_sessions"
+            ]
+            observation["concurrent_session_samples"] = concurrent_observation[
+                "concurrent_session_samples"
+            ]
+        except Exception as exc:
+            concurrent_fetch_error = exc
         shutdown_started_perf = time.perf_counter()
         engine.shutdown()
         shutdown_complete_perf = time.perf_counter()
         run_timing["shutdown_complete"] = utc_now()
+
+    if concurrent_fetch_error is not None:
+        raise concurrent_fetch_error
 
     progress = collect_session_progress(
         session_results,
@@ -1959,6 +2050,10 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "recomputed_sessions": sum(
             1 for session in session_results if session.recomputed
         ),
+        "max_concurrent_sessions": observation["max_concurrent_sessions"],
+        "concurrent_session_samples": observation[
+            "concurrent_session_samples"
+        ],
         "selection": selection,
         "scheduled_duration_seconds": scheduled_duration,
         "timing": timing_metadata,
@@ -2143,7 +2238,18 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         type=int,
         help=(
             "Maximum WARM blocks to allocate on demand after HOT utilization "
-            "crosses the demotion-start threshold. Not reserved at startup."
+            "crosses the demotion-start threshold. Mixed budgeting reserves "
+            "this pool, its maps, and the slot table before sizing HOT."
+        ),
+    )
+    parser.add_argument(
+        "--warm-dtype",
+        choices=("int8", "int4"),
+        default="int8",
+        help=(
+            "Storage format for blocks demoted from FP16 HOT into WARM. "
+            "int4 packs two signed values per byte and keeps the "
+            "per-token-head FP32 scale. Default is int8."
         ),
     )
     parser.add_argument("--metrics-interval", type=float, default=0.05)
@@ -2196,6 +2302,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.warm_pool_blocks is None or args.warm_pool_blocks <= 0
     ):
         parser.error("mixed mode requires positive --warm-pool-blocks")
+    if not mixed and args.warm_dtype != "int8":
+        parser.error("--warm-dtype is valid only in mixed mode")
     if not mixed and args.warm_pool_blocks is not None:
         parser.error("--warm-pool-blocks is valid only in mixed mode")
     if not mixed and args.warm_pool_blocks is None:
@@ -2226,6 +2334,11 @@ def apply_hkv_environment(args: argparse.Namespace) -> None:
         "VLLM_DISABLE_REQUEST_ID_RANDOMIZATION": "1",
         "HKV_ENABLE_PHYSICAL_TIERS": "1" if mixed else "0",
         "HKV_WARM_POOL_BLOCKS": str(args.warm_pool_blocks) if mixed else "0",
+        "HKV_WARM_DTYPE": (
+            warm_dtype_name(getattr(args, "warm_dtype", None))
+            if mixed
+            else "int8"
+        ),
         "HKV_DEBUG_DEMOTE_ONE_BLOCK": "0",
         # Drop a stale shell setting. The resume-stall tracer has been removed.
         "HKV_DEBUG_RESUME_PROGRESS": "0",

@@ -90,7 +90,7 @@ DEFAULT_ACCURACY_QUESTIONS = 100
 DEFAULT_ACCURACY_BATCH_SIZE = 8
 DEFAULT_TIME_SCALE = 0.05
 # Capacity replays. The accuracy step uses DEFAULT_ACCURACY_TIMEOUT_SECONDS.
-DEFAULT_TIMEOUT_SECONDS = 600.0
+DEFAULT_TIMEOUT_SECONDS = 7200.0
 DEFAULT_ACCURACY_TIMEOUT_SECONDS = 3600.0
 DEFAULT_MAX_TOKENS_PER_TURN = 32
 DEFAULT_MIN_TURNS = 1
@@ -190,7 +190,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
-        "--session-counts",
+        "--sessions",
+        dest="session_counts",
         type=parse_session_counts,
         default=parse_session_counts(
             ",".join(str(count) for count in DEFAULT_SESSION_COUNTS)
@@ -297,11 +298,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--accuracy-questions",
+        "--num-questions",
         type=int,
         default=DEFAULT_ACCURACY_QUESTIONS,
         help=(
             "Questions to score from the chosen dataset's test split. "
-            "Default: 100. Request 200 with --accuracy-questions 200. "
+            "Default: 100. Request 200 with --accuracy-questions 200 "
+            "or --num-questions 200. "
             "The count is capped at the number of questions in test.jsonl."
         ),
     )
@@ -339,7 +342,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     if args.warm_pool_blocks <= 0:
         parser.error("--warm-pool-blocks must be positive")
     if args.accuracy_questions <= 0:
-        parser.error("--accuracy-questions must be positive")
+        parser.error("--accuracy-questions/--num-questions must be positive")
     if args.accuracy_batch_size < 0:
         parser.error("--accuracy-batch-size must be non-negative")
     args.trace = _from_cwd(args.trace)

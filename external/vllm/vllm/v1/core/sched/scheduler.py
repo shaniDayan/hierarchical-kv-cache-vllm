@@ -76,6 +76,13 @@ from vllm.v1.utils import record_function_or_nullcontext
 
 logger = init_logger(__name__)
 
+# Downsample the concurrency series. The peak is still updated every step.
+CONCURRENT_SESSION_SAMPLE_INTERVAL_SECONDS = 5.0
+_CONCURRENT_SESSION_STATUSES = (
+    RequestStatus.RUNNING,
+    RequestStatus.WAITING_FOR_STREAMING_REQ,
+)
+
 _KV_STATE_COLDNESS = {
     KVBlockState.HOT: 0,
     KVBlockState.WARM: 1,
@@ -246,6 +253,15 @@ class Scheduler(SchedulerInterface):
         # Counter for requests waiting for streaming input. Used to calculate
         # number of unfinished requests
         self.num_waiting_for_streaming_input: int = 0
+        # Peak and downsampled count of RUNNING plus WAITING_FOR_STREAMING_REQ.
+        # Observation only: scheduling decisions do not read these fields.
+        self.max_concurrent_sessions: int = 0
+        self.concurrent_session_samples: list[tuple[float, int]] = []
+        self.concurrent_session_sample_interval_seconds: float = (
+            CONCURRENT_SESSION_SAMPLE_INTERVAL_SECONDS
+        )
+        self._concurrent_session_origin: float | None = None
+        self._last_concurrent_sample_at: float | None = None
 
         # KV Connector: requests in process of async KV loading or recving
         self.finished_recving_kv_req_ids: set[str] = set()
@@ -1186,7 +1202,49 @@ class Scheduler(SchedulerInterface):
 
         with record_function_or_nullcontext("schedule: update_after_schedule"):
             self._update_after_schedule(scheduler_output)
+        self._record_concurrent_sessions()
         return scheduler_output
+
+    def _concurrent_session_count(self) -> int:
+        """Requests that are decoding or paused between streaming turns."""
+        count = 0
+        for request in self.requests.values():
+            if request.status in _CONCURRENT_SESSION_STATUSES:
+                count += 1
+        return count
+
+    def _record_concurrent_sessions(self, *, force_sample: bool = False) -> int:
+        """Update the run-wide peak and, every few seconds, the plot series.
+
+        ``timestamp`` is seconds since the first scheduler step of this run.
+        """
+        count = self._concurrent_session_count()
+        now = time.monotonic()
+        if self._concurrent_session_origin is None:
+            self._concurrent_session_origin = now
+        elapsed = round(now - self._concurrent_session_origin, 3)
+        if count > self.max_concurrent_sessions:
+            self.max_concurrent_sessions = count
+        last_at = self._last_concurrent_sample_at
+        interval = self.concurrent_session_sample_interval_seconds
+        due = last_at is None or now - last_at >= interval
+        if force_sample or due:
+            samples = self.concurrent_session_samples
+            if not samples or samples[-1][0] != elapsed:
+                samples.append((elapsed, count))
+                self._last_concurrent_sample_at = now
+        return count
+
+    def concurrent_session_observation(self) -> dict[str, Any]:
+        """Peak over every step, plus the downsampled series including now."""
+        self._record_concurrent_sessions(force_sample=True)
+        return {
+            "max_concurrent_sessions": self.max_concurrent_sessions,
+            "concurrent_session_samples": [
+                {"timestamp": timestamp, "concurrent_count": count}
+                for timestamp, count in self.concurrent_session_samples
+            ],
+        }
 
     def _build_kv_connector_meta(
         self, connector: KVConnectorBase_V1, scheduler_output: SchedulerOutput

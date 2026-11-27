@@ -42,6 +42,9 @@ class KVQuantMode(IntEnum):
     INT8_PER_TOKEN_HEAD = 2  # per-token-head dynamic scales for int8
     FP8_PER_TOKEN_HEAD = 3  # per-token-head dynamic scales for fp8
     NVFP4 = 4  # packed fp4 data + fp8 block scales
+    # Packed signed int4, two values per byte, plus the same per-token-head
+    # FP32 scale used by INT8. Value 5 is read by the Triton kernel.
+    INT4_PER_TOKEN_HEAD = 5
 
     @property
     def is_per_token_head(self) -> bool:
@@ -49,7 +52,13 @@ class KVQuantMode(IntEnum):
         return self in (
             KVQuantMode.INT8_PER_TOKEN_HEAD,
             KVQuantMode.FP8_PER_TOKEN_HEAD,
+            KVQuantMode.INT4_PER_TOKEN_HEAD,
         )
+
+    @property
+    def is_packed_int4(self) -> bool:
+        """True when values are packed as signed INT4 nibbles."""
+        return self == KVQuantMode.INT4_PER_TOKEN_HEAD
 
     @property
     def is_nvfp4(self) -> bool:
@@ -61,6 +70,8 @@ def get_kv_quant_mode(kv_cache_dtype: str) -> KVQuantMode:
     """Map a ``kv_cache_dtype`` string to a :class:`KVQuantMode`."""
     if kv_cache_dtype == "int8_per_token_head":
         return KVQuantMode.INT8_PER_TOKEN_HEAD
+    if kv_cache_dtype == "int4_per_token_head":
+        return KVQuantMode.INT4_PER_TOKEN_HEAD
     if kv_cache_dtype == "fp8_per_token_head":
         return KVQuantMode.FP8_PER_TOKEN_HEAD
     if kv_cache_dtype == "nvfp4":
@@ -77,6 +88,68 @@ def is_quantized_kv_cache(kv_cache_dtype: str) -> bool:
 def kv_cache_uses_per_token_head_scales(kv_cache_dtype: str) -> bool:
     """Return True if *kv_cache_dtype* needs per-token-head scales."""
     return get_kv_quant_mode(kv_cache_dtype).is_per_token_head
+
+
+def int4_per_token_head_storage_elems(logical_head_size: int) -> int:
+    """Byte width of one packed INT4 head, before the inline FP32 scale.
+
+    Two signed nibbles share a byte. ``logical_head_size`` must be a
+    multiple of 8 so that width is a multiple of 4 and the scale that
+    follows it is FP32-aligned.
+    """
+    if logical_head_size <= 0 or logical_head_size % 8 != 0:
+        raise ValueError(
+            "int4_per_token_head requires a positive head size divisible "
+            "by 8 so packed bytes stay FP32-aligned; "
+            f"got {logical_head_size}"
+        )
+    return logical_head_size // 2
+
+
+def int4_per_token_head_padded_head_size(logical_head_size: int) -> int:
+    """INT8-storage last dim: packed INT4 payload plus one FP32 scale."""
+    return int4_per_token_head_storage_elems(logical_head_size) + 4
+
+
+def warm_cache_is_packed_int4(logical_head_size: int, padded_last_dim: int) -> bool:
+    """Return whether a WARM last dim is packed INT4 rather than INT8.
+
+    Both layouts keep an inline 4-byte scale. INT8 stores ``head_size``
+    bytes of data; INT4 stores ``head_size // 2``.
+    """
+    int8_last_dim = logical_head_size + 4
+    if padded_last_dim == int8_last_dim:
+        return False
+    if logical_head_size <= 0 or logical_head_size % 8 != 0:
+        raise ValueError(
+            "WARM KV cache last dimension "
+            f"{padded_last_dim} is not the INT8 layout ({int8_last_dim}), "
+            "and INT4 requires a head size divisible by 8; "
+            f"got head size {logical_head_size}"
+        )
+    int4_last_dim = logical_head_size // 2 + 4
+    if padded_last_dim == int4_last_dim:
+        return True
+    raise ValueError(
+        "WARM KV cache last dimension does not match INT8 "
+        f"({int8_last_dim}) or INT4 ({int4_last_dim}) per-token-head "
+        f"layout for head size {logical_head_size}; got {padded_last_dim}"
+    )
+
+
+def packed_int4_kv_bytes(
+    block_size: int,
+    num_kv_heads: int,
+    head_size: int,
+    head_size_v: int | None = None,
+) -> int:
+    """Packed INT4 K+V bytes in one block, excluding per-token-head scales."""
+    if head_size_v is None:
+        head_size_v = head_size
+    return block_size * num_kv_heads * (
+        int4_per_token_head_storage_elems(head_size)
+        + int4_per_token_head_storage_elems(head_size_v)
+    )
 
 
 class KVCacheSpecKind(str, Enum):
@@ -191,6 +264,10 @@ class AttentionSpec(KVCacheSpec):
                 * self.num_kv_heads
                 * full_dim
                 * get_dtype_size(self.dtype)
+            )
+        if self.kv_quant_mode.is_packed_int4:
+            return packed_int4_kv_bytes(
+                self.block_size, self.num_kv_heads, self.head_size
             )
         return (
             2
@@ -319,6 +396,13 @@ class FullAttentionSpec(AttentionSpec):
                 * self.num_kv_heads
                 * last_dim
                 * get_dtype_size(self.dtype)
+            )
+        if self.kv_quant_mode.is_packed_int4:
+            return packed_int4_kv_bytes(
+                self.block_size,
+                self.num_kv_heads,
+                self.head_size,
+                self.head_size_v,
             )
         return (
             self.block_size
@@ -495,6 +579,13 @@ class SlidingWindowSpec(AttentionSpec):
                 * self.num_kv_heads
                 * last_dim
                 * get_dtype_size(self.dtype)
+            )
+        if self.kv_quant_mode.is_packed_int4:
+            return packed_int4_kv_bytes(
+                self.block_size,
+                self.num_kv_heads,
+                self.head_size,
+                self.head_size_v,
             )
         return (
             self.block_size

@@ -30,6 +30,7 @@ from vllm.v1.kv_cache_interface import (
     KVCacheSpec,
     MambaSpec,
     UniformTypeKVCacheSpecs,
+    warm_cache_is_packed_int4,
 )
 from vllm.v1.worker.gpu.hkv_migration import (
     is_hkv_multi_block_warm_migration_enabled,
@@ -46,11 +47,28 @@ logger = init_logger(__name__)
 
 _HKV_TRUE_VALUES = {"1", "true", "yes", "on"}
 _HKV_TRITON_BACKEND_NAME = "TRITON_ATTN"
+_HKV_WARM_DTYPE_ENV = "HKV_WARM_DTYPE"
+
+
+def resolve_hkv_warm_kv_cache_dtype() -> str:
+    """Return the WARM ``kv_cache_dtype`` selected by ``HKV_WARM_DTYPE``.
+
+    Unset means INT8, so existing runs keep the current WARM layout.
+    ``int4`` selects packed INT4 with the same per-token-head FP32 scale.
+    """
+    raw = os.getenv(_HKV_WARM_DTYPE_ENV, "int8").strip().lower()
+    if raw in {"", "int8", "int8_per_token_head"}:
+        return "int8_per_token_head"
+    if raw in {"int4", "int4_per_token_head"}:
+        return "int4_per_token_head"
+    raise ValueError(
+        f"{_HKV_WARM_DTYPE_ENV} must be 'int8' or 'int4'; got {raw!r}"
+    )
 
 # Hierarchical KV / mixed-attention helpers for the GPU attention path.
 # is_hkv_mixed_read_enabled: whether mixed HOT/WARM reads are requested.
 # validate_hkv_physical_configuration: physical tiers require mixed reads.
-# initialize_hkv_warm_kv_caches: allocate the per-layer INT8 WARM pool.
+# initialize_hkv_warm_kv_caches: allocate the per-layer INT8 or INT4 WARM pool.
 # prepare_deferred_hkv_warm_pool: validate the pool and leave it empty.
 # allocate_hkv_warm_pool: allocate and bind WARM state on first demotion.
 # bind_hkv_attention_state: attach the WARM cache and HOT-to-WARM map.
@@ -206,6 +224,11 @@ def validate_hkv_physical_configuration(
             "(expected a positive integer)"
         )
 
+    try:
+        resolve_hkv_warm_kv_cache_dtype()
+    except ValueError as exc:
+        violations.append(str(exc))
+
     if violations:
         raise ValueError(
             "Unsupported physical HOT/WARM HKV configuration: "
@@ -272,6 +295,7 @@ def initialize_hkv_warm_kv_caches(
         return {}
 
     runner_only_attn_layers = runner_only_attn_layers or set()
+    warm_cache_dtype = resolve_hkv_warm_kv_cache_dtype()
     shared_kv_cache_layers = get_shared_kv_cache_layers(vllm_config)
     flattened_attn_groups = (
         group for groups in attn_groups for group in groups
@@ -304,7 +328,7 @@ def initialize_hkv_warm_kv_caches(
             kernel_block_size,
             kv_cache_spec.num_kv_heads,
             kv_cache_spec.head_size,
-            cache_dtype_str="int8_per_token_head",
+            cache_dtype_str=warm_cache_dtype,
         )
         for layer_name in layer_names:
             if (
@@ -345,7 +369,7 @@ def initialize_hkv_warm_kv_caches(
         warm_pool_blocks,
         len(allocated_tensors),
         total_bytes,
-        torch.int8,
+        warm_cache_dtype,
         example_shape,
     )
     return warm_kv_caches
@@ -552,8 +576,14 @@ def allocate_hkv_warm_pool(runner: Any) -> None:
 
 def _get_hkv_per_token_head_scale_views(
     kv_cache: torch.Tensor,
+    packed_int4: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, int]:
-    """Create FP32 scale views over inline INT8 per-token-head padding."""
+    """Create FP32 scale views over inline per-token-head padding.
+
+    ``packed_int4`` selects the two-nibbles-per-byte layout. The scale is
+    still the last 4 bytes of each head. The returned size is the logical
+    head size, not the packed storage width.
+    """
     if kv_cache.ndim != 5 or kv_cache.shape[1] != 2:
         raise ValueError(
             "WARM KV cache must have shape "
@@ -568,10 +598,11 @@ def _get_hkv_per_token_head_scale_views(
     int8_size = get_dtype_size(torch.int8)
     float32_size = get_dtype_size(torch.float32)
     scale_pad = float32_size // int8_size
-    head_size = padded_head_size - scale_pad
-    if min(num_blocks, block_size, num_kv_heads, head_size) <= 0:
+    storage_elems = padded_head_size - scale_pad
+    head_size = storage_elems * 2 if packed_int4 else storage_elems
+    if min(num_blocks, block_size, num_kv_heads, storage_elems) <= 0:
         raise ValueError(f"Invalid WARM KV-cache shape: {tuple(kv_cache.shape)}")
-    if head_size * int8_size % float32_size != 0:
+    if storage_elems * int8_size % float32_size != 0:
         raise ValueError("WARM KV-cache scale storage is not FP32-aligned")
 
     raw_storage = kv_cache.untyped_storage()
@@ -587,7 +618,7 @@ def _get_hkv_per_token_head_scale_views(
         num_kv_heads * padded_head_size * int8_size // float32_size
     )
     head_f32 = padded_head_size * int8_size // float32_size
-    scale_offset_f32 = head_size * int8_size // float32_size
+    scale_offset_f32 = storage_elems * int8_size // float32_size
     scale_shape = (num_blocks, block_size, num_kv_heads)
     scale_stride = (full_block_f32, slot_f32, head_f32)
 
@@ -633,8 +664,11 @@ def quantize_hkv_blocks_to_warm(
     for layer_name in layer_names:
         hot_cache = hot_kv_caches[layer_name]
         warm_cache = warm_kv_caches[layer_name]
+        packed_int4 = warm_cache_is_packed_int4(
+            hot_cache.shape[4], warm_cache.shape[4]
+        )
         k_scales, v_scales, head_size = _get_hkv_per_token_head_scale_views(
-            warm_cache
+            warm_cache, packed_int4=packed_int4
         )
         if (
             hot_cache.shape[1] != 2
@@ -655,7 +689,9 @@ def quantize_hkv_blocks_to_warm(
         if pair not in processed_pairs:
             processed_pairs.add(pair)
             warm_key, warm_value = warm_cache.unbind(1)
-            operations.append((hot_cache, warm_key, warm_value, k_scales, v_scales))
+            operations.append(
+                (hot_cache, warm_key, warm_value, k_scales, v_scales, packed_int4)
+            )
         block_size = warm_cache.shape[2]
 
     assert block_size is not None
@@ -664,7 +700,9 @@ def quantize_hkv_blocks_to_warm(
     offsets = torch.arange(block_size, dtype=torch.int64, device=device)
     destination_slots = (warm_ids[:, None] * block_size + offsets).reshape(-1)
 
-    for hot_cache, warm_key, warm_value, k_scales, v_scales in operations:
+    for hot_cache, warm_key, warm_value, k_scales, v_scales, packed_int4 in (
+        operations
+    ):
         hot_blocks = hot_cache.index_select(0, hot_ids)
         hot_key = hot_blocks[:, 0].reshape(
             -1, hot_blocks.shape[3], hot_blocks.shape[4]
@@ -680,6 +718,7 @@ def quantize_hkv_blocks_to_warm(
             k_scales,
             v_scales,
             destination_slots,
+            pack_int4=packed_int4,
         )
 
     if hot_to_warm_maps:

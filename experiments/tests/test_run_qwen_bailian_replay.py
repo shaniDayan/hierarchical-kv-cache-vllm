@@ -381,7 +381,7 @@ def test_all_hot_explicit_budget_derivation():
     assert budget["derived_actual_persistent_kv_bytes"] <= total
 
 
-def test_mixed_explicit_budget_matches_all_hot_until_demotion():
+def test_mixed_explicit_budget_reserves_warm_pool_before_hot():
     total = 4 * 1024**3
     args = make_replay_args(
         kv_mode="mixed",
@@ -391,32 +391,72 @@ def test_mixed_explicit_budget_matches_all_hot_until_demotion():
         total_kv_budget_bytes=total,
     )
     budget = derive_persistent_kv_budget(args)
+    fixed_bytes = 121_110_528 + 65_536
+    expected_blocks = (total - fixed_bytes) // (1_835_008 + 28 * 4)
+    expected_maps = expected_blocks * 28 * 4
+    expected_total = expected_blocks * 1_835_008 + expected_maps + fixed_bytes
     all_hot = derive_persistent_kv_budget(
         make_replay_args(total_kv_budget_bytes=total)
     )
 
-    assert budget["derived_num_gpu_blocks"] == all_hot["derived_num_gpu_blocks"]
+    assert budget["derived_num_gpu_blocks"] == expected_blocks
+    assert budget["derived_num_gpu_blocks"] < all_hot["derived_num_gpu_blocks"]
     assert (
         budget["derived_hot_kv_budget_bytes"]
-        == all_hot["derived_hot_kv_budget_bytes"]
+        == expected_blocks * 1_835_008
     )
-    assert budget["derived_warm_kv_storage_bytes"] == 0
-    assert budget["derived_hot_to_warm_map_storage_bytes"] == 0
-    assert budget["derived_warm_slot_table_storage_bytes"] == 0
-    assert (
-        budget["derived_actual_persistent_kv_bytes"]
-        == all_hot["derived_actual_persistent_kv_bytes"]
-    )
+    assert budget["derived_warm_kv_storage_bytes"] == 121_110_528
+    assert budget["derived_hot_to_warm_map_storage_bytes"] == expected_maps
+    assert budget["derived_warm_slot_table_storage_bytes"] == 65_536
+    assert budget["derived_actual_persistent_kv_bytes"] == expected_total
+    assert budget["derived_budget_slack_bytes"] == total - expected_total
+    assert budget["derived_budget_slack_bytes"] >= 0
     assert budget["derived_actual_persistent_kv_bytes"] <= total
     assert budget["warm_pool_allocation"] == "on_demand"
     assert budget["on_demand_warm_pool_blocks"] == 128
     assert budget["on_demand_warm_kv_storage_bytes"] == 121_110_528
     assert budget["on_demand_warm_slot_table_storage_bytes"] == 65_536
-    assert budget["on_demand_hot_to_warm_map_storage_bytes"] == (
-        budget["derived_num_gpu_blocks"] * 28 * 4
-    )
+    assert budget["on_demand_hot_to_warm_map_storage_bytes"] == expected_maps
     assert all_hot["warm_pool_allocation"] == "none"
     assert all_hot["on_demand_warm_kv_storage_bytes"] == 0
+    assert all_hot["derived_num_gpu_blocks"] == total // 1_835_008
+
+    published = derive_persistent_kv_budget(
+        make_replay_args(
+            kv_mode="mixed",
+            warm_pool_blocks=1024,
+            demotion_start_utilization=0.8,
+            demotion_stop_utilization=0.65,
+            total_kv_budget_bytes=3758096384,
+            max_model_len=9216,
+            max_num_seqs=2048,
+        )
+    )
+    assert published["derived_num_gpu_blocks"] == 1517
+    assert published["on_demand_warm_pool_blocks"] == 1024
+    assert published["derived_warm_kv_storage_bytes"] == 1024 * 946_176
+    assert published["derived_actual_persistent_kv_bytes"] == 3_757_479_856
+    assert published["derived_budget_slack_bytes"] == 616_528
+    assert (
+        published["derived_actual_persistent_kv_bytes"]
+        <= published["total_kv_budget_bytes"]
+    )
+    assert (
+        build_engine_args_kwargs(
+            make_replay_args(
+                experiment_mode="performance",
+                kv_mode="mixed",
+                warm_pool_blocks=1024,
+                demotion_start_utilization=0.8,
+                demotion_stop_utilization=0.65,
+                total_kv_budget_bytes=3758096384,
+                max_model_len=9216,
+                max_num_seqs=2048,
+                max_tokens_per_turn=32,
+            )
+        )["kv_cache_memory_bytes"]
+        == published["derived_hot_kv_budget_bytes"]
+    )
 
 
 def test_uniform_int8_budget_uses_warm_slot_bytes_under_the_same_total():
@@ -872,7 +912,7 @@ def test_runtime_memory_validation_reports_exact_components():
     assert "'actual':" in errors[0]
 
 
-def test_runtime_memory_validation_accepts_on_demand_warm_pool():
+def test_runtime_memory_validation_keeps_on_demand_warm_inside_budget():
     total = 4 * 1024**3
     budget = derive_persistent_kv_budget(
         make_replay_args(
@@ -883,39 +923,46 @@ def test_runtime_memory_validation_accepts_on_demand_warm_pool():
             total_kv_budget_bytes=total,
         )
     )
+    hot_bytes = budget["derived_hot_kv_budget_bytes"]
     startup = {
         "num_gpu_blocks": budget["derived_num_gpu_blocks"],
-        "hot_kv_storage_bytes": budget["derived_hot_kv_budget_bytes"],
+        "hot_kv_storage_bytes": hot_bytes,
         "warm_kv_storage_bytes": 0,
         "hot_to_warm_map_storage_bytes": 0,
         "warm_slot_table_storage_bytes": 0,
-        "actual_persistent_kv_bytes": budget["derived_actual_persistent_kv_bytes"],
+        "actual_persistent_kv_bytes": hot_bytes,
         "configured_total_kv_budget_bytes": total,
-        "derived_hot_kv_budget_bytes": budget["derived_hot_kv_budget_bytes"],
-        "budget_slack_bytes": budget["derived_budget_slack_bytes"],
+        "derived_hot_kv_budget_bytes": hot_bytes,
+        "budget_slack_bytes": total - hot_bytes,
     }
     assert validate_runtime_memory_accounting(budget, startup) == []
 
-    actual = (
-        budget["derived_hot_kv_budget_bytes"]
-        + budget["on_demand_warm_kv_storage_bytes"]
-        + budget["on_demand_hot_to_warm_map_storage_bytes"]
-        + budget["on_demand_warm_slot_table_storage_bytes"]
-    )
+    actual = budget["derived_actual_persistent_kv_bytes"]
     allocated = {
         **startup,
-        "warm_kv_storage_bytes": budget["on_demand_warm_kv_storage_bytes"],
+        "warm_kv_storage_bytes": budget["derived_warm_kv_storage_bytes"],
         "hot_to_warm_map_storage_bytes": budget[
-            "on_demand_hot_to_warm_map_storage_bytes"
+            "derived_hot_to_warm_map_storage_bytes"
         ],
         "warm_slot_table_storage_bytes": budget[
-            "on_demand_warm_slot_table_storage_bytes"
+            "derived_warm_slot_table_storage_bytes"
         ],
         "actual_persistent_kv_bytes": actual,
-        "budget_slack_bytes": total - actual,
+        "budget_slack_bytes": budget["derived_budget_slack_bytes"],
     }
-    assert actual > total
+    assert actual <= total
+    assert allocated["budget_slack_bytes"] >= 0
     assert validate_runtime_memory_accounting(budget, allocated) == []
+
+    over_budget = {
+        **allocated,
+        "actual_persistent_kv_bytes": total + 1,
+        "budget_slack_bytes": -1,
+    }
+    errors = validate_runtime_memory_accounting(budget, over_budget)
+    assert len(errors) == 1
+    assert "expected_maximum" in errors[0]
+    assert "expected_minimum" in errors[0]
 
 
 def test_turn_result_serialization():
@@ -2100,6 +2147,23 @@ def _two_session_records():
     ]
 
 
+class _FakeEngineCore:
+    def __init__(self):
+        self.calls = 0
+
+    async def call_utility_async(self, method, *args):
+        assert method == "get_concurrent_session_observation"
+        assert args == ()
+        self.calls += 1
+        return {
+            "max_concurrent_sessions": 2,
+            "concurrent_session_samples": [
+                {"timestamp": 0.0, "concurrent_count": 1},
+                {"timestamp": 5.0, "concurrent_count": 2},
+            ],
+        }
+
+
 class FakeReplayEngine:
     def __init__(self, *, hang_session_id=None, fail=None):
         self.hang_session_id = hang_session_id
@@ -2107,6 +2171,7 @@ class FakeReplayEngine:
         self.shutdown_calls = 0
         self.cancelled_sessions: list[str] = []
         self.inspect_calls = 0
+        self.engine_core = _FakeEngineCore()
 
     def get_tokenizer(self):
         return SimpleNamespace(vocab_size=32_000)
@@ -2243,6 +2308,17 @@ def test_successful_run_writes_completed_termination(tmp_path, monkeypatch):
     payload = json.loads(args.result_json.read_text(encoding="utf-8"))
     assert payload["termination"]["status"] == "completed"
     assert payload["schema_version"] == RESULT_SCHEMA_VERSION
+    assert engine.engine_core.calls == 1
+    assert result["max_concurrent_sessions"] == 2
+    assert result["hkv_observation"]["max_concurrent_sessions"] == 2
+    samples = result["hkv_observation"]["concurrent_session_samples"]
+    assert samples == result["concurrent_session_samples"]
+    assert samples == [
+        {"timestamp": 0.0, "concurrent_count": 1},
+        {"timestamp": 5.0, "concurrent_count": 2},
+    ]
+    assert payload["max_concurrent_sessions"] == 2
+    assert payload["hkv_observation"]["concurrent_session_samples"] == samples
 
 
 def test_timeout_run_writes_partial_json_and_skips_full_validation(
@@ -2295,6 +2371,8 @@ def test_timeout_run_writes_partial_json_and_skips_full_validation(
     payload = json.loads(args.result_json.read_text(encoding="utf-8"))
     assert payload["termination"]["status"] == "timeout"
     assert payload["experiment_fingerprint"]
+    assert payload["max_concurrent_sessions"] == 2
+    assert payload["hkv_observation"]["max_concurrent_sessions"] == 2
     assert cli_exit_status(result) == 1
 
 
@@ -2342,6 +2420,48 @@ def test_unrelated_engine_exception_is_not_mislabeled_timeout(
 
     assert not args.result_json.exists()
     assert engine.shutdown_calls == 1
+
+
+def test_scheduler_step_tracks_peak_and_downsamples_series(monkeypatch):
+    from vllm.v1.core.sched import scheduler as scheduler_mod
+    from vllm.v1.request import RequestStatus
+
+    clock = {"now": 100.0}
+    monkeypatch.setattr(scheduler_mod.time, "monotonic", lambda: clock["now"])
+    scheduler = scheduler_mod.Scheduler.__new__(scheduler_mod.Scheduler)
+    scheduler.requests = {
+        "running": SimpleNamespace(status=RequestStatus.RUNNING),
+        "paused": SimpleNamespace(
+            status=RequestStatus.WAITING_FOR_STREAMING_REQ
+        ),
+        "queued": SimpleNamespace(status=RequestStatus.WAITING),
+        "preempted": SimpleNamespace(status=RequestStatus.PREEMPTED),
+    }
+    scheduler.max_concurrent_sessions = 0
+    scheduler.concurrent_session_samples = []
+    scheduler.concurrent_session_sample_interval_seconds = 5.0
+    scheduler._concurrent_session_origin = None
+    scheduler._last_concurrent_sample_at = None
+
+    assert scheduler._record_concurrent_sessions() == 2
+    assert scheduler.max_concurrent_sessions == 2
+    assert scheduler.concurrent_session_samples == [(0.0, 2)]
+
+    scheduler.requests["extra"] = SimpleNamespace(status=RequestStatus.RUNNING)
+    clock["now"] = 104.0
+    assert scheduler._record_concurrent_sessions() == 3
+    assert scheduler.max_concurrent_sessions == 3
+    assert scheduler.concurrent_session_samples == [(0.0, 2)]
+
+    del scheduler.requests["running"]
+    del scheduler.requests["extra"]
+    clock["now"] = 105.0
+    observation = scheduler.concurrent_session_observation()
+    assert observation["max_concurrent_sessions"] == 3
+    assert observation["concurrent_session_samples"] == [
+        {"timestamp": 0.0, "concurrent_count": 2},
+        {"timestamp": 5.0, "concurrent_count": 1},
+    ]
 
 
 def test_run_session_cancelled_returns_partial_tokens():

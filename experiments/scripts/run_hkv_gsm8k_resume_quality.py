@@ -170,6 +170,7 @@ class EvaluatedSessionState:
     completed_turns: int = 0
     pre_resume_inspect: dict[str, Any] | None = None
     error: str | None = None
+    timed_out: bool = False
 
 
 def apply_hkv_environment(args: argparse.Namespace) -> None:
@@ -445,6 +446,31 @@ async def _wait_for_session_event(
     )
 
 
+async def _abandon_timed_out_session(
+    state: EvaluatedSessionState,
+    task: asyncio.Task | None,
+    exc: TimeoutError,
+) -> None:
+    """Record one session timeout and release its task so the run can continue."""
+    message = str(exc)
+    state.timed_out = True
+    state.error = message
+    print(
+        f"[gsm8k] {state.plan.session_id} timed out; continuing ({message})",
+        flush=True,
+    )
+    if task is not None and not task.done():
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+    if state.error in (None, "cancelled"):
+        state.error = message
+    state.turn1_done.set()
+    state.resume_event.set()
+    state.turn2_start_event.set()
+    state.turn2_done.set()
+
+
 async def resume_turn2_sequentially(
     states: list[EvaluatedSessionState],
     *,
@@ -485,25 +511,29 @@ async def resume_turn2_sequentially(
                 "resume was requested"
             )
         state.resume_event.set()
-        await _wait_for_session_event(
-            state.turn2_start_event,
-            task=task,
-            timeout=timeout,
-            session_id=session_id,
-            what="turn2_start_event",
-        )
-        await _wait_for_session_event(
-            state.turn2_done,
-            task=task,
-            timeout=timeout,
-            session_id=session_id,
-            what="turn2_done",
-        )
-        if state.completed_turns < 2:
-            raise RuntimeError(
-                f"{session_id} released turn2_done without generating turn 2 "
-                f"(completed_turns={state.completed_turns}, error={state.error})"
+        try:
+            await _wait_for_session_event(
+                state.turn2_start_event,
+                task=task,
+                timeout=timeout,
+                session_id=session_id,
+                what="turn2_start_event",
             )
+            await _wait_for_session_event(
+                state.turn2_done,
+                task=task,
+                timeout=timeout,
+                session_id=session_id,
+                what="turn2_done",
+            )
+            if state.completed_turns < 2:
+                raise RuntimeError(
+                    f"{session_id} released turn2_done without generating turn 2 "
+                    f"(completed_turns={state.completed_turns}, "
+                    f"error={state.error})"
+                )
+        except TimeoutError as exc:
+            await _abandon_timed_out_session(state, task, exc)
     return order
 
 
@@ -1049,6 +1079,7 @@ def _quality_from_state(
         ),
         exclusion_reason=exclusion,
         generated_token_ids=list(state.turn2_token_ids),
+        timed_out=state.timed_out,
     )
 
 
@@ -1246,10 +1277,15 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             )
             mixed_stats.update(await inspect_mixed_read_stats(engine))
             retain_event.set()
-            await asyncio.wait_for(
-                asyncio.gather(*evaluated_tasks),
+            task_outcomes = await asyncio.wait_for(
+                asyncio.gather(*evaluated_tasks, return_exceptions=True),
                 timeout=args.timeout,
             )
+            for state, outcome in zip(group, task_outcomes):
+                if state.timed_out:
+                    continue
+                if isinstance(outcome, BaseException):
+                    raise outcome
             evaluated_tasks = []
             final_state = await drain_warm_residency(
                 engine,

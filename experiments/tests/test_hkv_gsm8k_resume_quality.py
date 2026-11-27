@@ -1401,6 +1401,93 @@ def test_resume_turn2_sequentially_cannot_overlap_and_uses_question_order():
     asyncio.run(_run())
 
 
+def test_turn2_timeout_marks_one_session_and_continues():
+    async def _run():
+        states = [
+            EvaluatedSessionState(plan=make_plan(question_index=index))
+            for index in range(3)
+        ]
+        tracker = SequentialResumeTracker()
+
+        async def session_body(state: EvaluatedSessionState) -> None:
+            try:
+                await state.resume_event.wait()
+                tracker.start_turn2(state.plan.session_id)
+                state.turn2_start_event.set()
+                if state.plan.question_index == 1:
+                    await asyncio.Event().wait()
+                tracker.finish_turn2(state.plan.session_id)
+                state.completed_turns = 2
+                state.turn2_done.set()
+            finally:
+                if state.plan.session_id in tracker.active:
+                    tracker.finish_turn2(state.plan.session_id)
+                state.turn2_done.set()
+
+        async def inspect_before_resume(state: EvaluatedSessionState):
+            assert tracker.active == set()
+            return _warm_snapshot(state.plan.session_id)
+
+        tasks = [asyncio.create_task(session_body(state)) for state in states]
+        errors: list[str] = []
+        order = await resume_turn2_sequentially(
+            states,
+            inspect_before_resume=inspect_before_resume,
+            kv_mode="mixed",
+            timeout=0.05,
+            validation_errors=errors,
+            tasks=tasks,
+        )
+        assert order == [state.plan.session_id for state in states]
+        assert [state.timed_out for state in states] == [False, True, False]
+        assert states[1].error is not None
+        assert "turn2_done" in states[1].error
+        assert errors == []
+        assert tracker.active == set()
+        assert tracker.overlap_events == []
+        assert all(task.done() for task in tasks)
+
+        finished = SessionQuality(
+            session_id="gsm8k-0000",
+            question_index=0,
+            gold_value=18,
+            final_text="#### 18",
+            extracted_value=18,
+            parse_failure=False,
+            exact_match=True,
+            complete_historical_blocks=2,
+            pre_resume_warm_confirmed=True,
+            attention_had_warm_slots=True,
+            mixed_read_steps=1,
+            warm_logical_blocks_observed=2,
+        )
+        timed_out = SessionQuality(
+            session_id="gsm8k-0001",
+            question_index=1,
+            gold_value=3,
+            final_text="",
+            extracted_value=-1,
+            parse_failure=True,
+            exact_match=False,
+            complete_historical_blocks=2,
+            pre_resume_warm_confirmed=False,
+            attention_had_warm_slots=False,
+            mixed_read_steps=0,
+            warm_logical_blocks_observed=0,
+            timed_out=True,
+        )
+        summary = quality_summary([finished, timed_out], kv_mode="all-hot")
+        assert summary["n_completed"] == 1
+        assert summary["n_timed_out"] == 1
+        assert summary["n_exact_match"] == 1
+        assert summary["accuracy_exact_match"] == 1.0
+        assert summary["timed_out_sessions"] == [
+            {"session_id": "gsm8k-0001", "question_index": 1}
+        ]
+
+    asyncio.run(_run())
+
+
 def test_concurrent_turn2_resume_is_detected_as_overlap():
     async def _run():
         states = [

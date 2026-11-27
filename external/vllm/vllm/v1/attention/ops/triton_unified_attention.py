@@ -28,7 +28,7 @@ from vllm.v1.attention.ops.triton_attention_helpers import (
     softmax_step,
     store_segm_reduce_scalars,
 )
-from vllm.v1.kv_cache_interface import KVQuantMode
+from vllm.v1.kv_cache_interface import KVQuantMode, warm_cache_is_packed_int4
 
 logger = init_logger(__name__)
 is_batch_invariant = envs.VLLM_BATCH_INVARIANT
@@ -53,6 +53,17 @@ def _cast_kv_tile(data, Q, tensor_scale, KV_QUANT_MODE: tl.constexpr):
             return data.to(Q.dtype)
         return (data.to(tl.float32) * tl.load(tensor_scale)).to(Q.dtype)
     return data.to(Q.dtype)
+
+
+@triton.jit
+def _unpack_int4(packed, low_nibble):
+    """Sign-extend packed signed INT4 nibbles to integers.
+
+    ``low_nibble`` selects the low 4 bits; otherwise the high 4 bits are
+    used. ``packed`` may be sign-extended int8 storage.
+    """
+    nibble = tl.where(low_nibble, packed & 0xF, (packed >> 4) & 0xF)
+    return tl.where(nibble >= 8, nibble - 16, nibble)
 
 
 # ---------------------------------------------------------------------------
@@ -279,8 +290,12 @@ def kernel_unified_attention(
     stride_hkv_vs_head: tl.int64 = None,
     # KV cache quantization mode handled inside this kernel via constexpr
     # branches: NONE (0), FP8_PER_TENSOR (1), INT8_PER_TOKEN_HEAD (2),
-    # FP8_PER_TOKEN_HEAD (3).
+    # FP8_PER_TOKEN_HEAD (3), INT4_PER_TOKEN_HEAD (5).
     KV_QUANT_MODE: tl.constexpr = 0,
+    # Uniform cache is packed INT4. Mixed HOT/WARM uses HKV_WARM_PACK_INT4
+    # because the HOT cache itself stays unquantized.
+    PACK_INT4: tl.constexpr = False,
+    HKV_WARM_PACK_INT4: tl.constexpr = False,
     FP8_MIN: tl.constexpr = float8_info.min,
     FP8_MAX: tl.constexpr = float8_info.max,
     # Chunked / block-local attention.  ``CHUNK_LOOKBACK >= 0`` enables
@@ -296,7 +311,9 @@ def kernel_unified_attention(
     USE_HKV_MIXED_READ: tl.constexpr = False,
     Q_IS_FP8: tl.constexpr = False,
 ):
-    USE_PER_TOKEN_HEAD_SCALES: tl.constexpr = KV_QUANT_MODE >= 2
+    USE_PER_TOKEN_HEAD_SCALES: tl.constexpr = (
+        KV_QUANT_MODE == 2 or KV_QUANT_MODE == 3 or KV_QUANT_MODE == 5
+    )
     USE_TOKEN_HEAD_SCALES: tl.constexpr = (
         USE_PER_TOKEN_HEAD_SCALES or USE_HKV_MIXED_READ
     )
@@ -508,16 +525,18 @@ def kernel_unified_attention(
             )
             if USE_HKV_MIXED_READ:
                 hot_lane_mask = tile_mask & ~is_warm
+                warm_k_dim = (offs_d // 2) if HKV_WARM_PACK_INT4 else offs_d
+                warm_v_dim = warm_k_dim
                 warm_k_offset = (
                     warm_block_idx[None, :] * stride_hkv_k_blk
                     + kv_head_idx * stride_hkv_k_head
-                    + offs_d[:, None] * stride_hkv_k_dim
+                    + warm_k_dim[:, None] * stride_hkv_k_dim
                     + (seq_offset % BLOCK_SIZE)[None, :] * stride_hkv_k_slot
                 )
                 warm_v_offset = (
                     warm_block_idx[:, None] * stride_hkv_v_blk
                     + kv_head_idx * stride_hkv_v_head
-                    + offs_d[None, :] * stride_hkv_v_dim
+                    + warm_v_dim[None, :] * stride_hkv_v_dim
                     + (seq_offset % BLOCK_SIZE)[:, None] * stride_hkv_v_slot
                 )
                 # HOT and WARM reads use disjoint masks. WARM lanes never
@@ -536,27 +555,56 @@ def kernel_unified_attention(
                     hkv_warm_k_ptr + warm_k_offset,
                     mask=dim_mask[:, None] & is_warm[None, :] & tile_mask[None, :],
                     other=0.0,
-                ).to(Q.dtype)
+                )
                 V_warm = tl.load(
                     hkv_warm_v_ptr + warm_v_offset,
                     mask=dim_mask[None, :] & is_warm[:, None] & tile_mask[:, None],
                     other=0.0,
-                ).to(Q.dtype)
+                )
+                if HKV_WARM_PACK_INT4:
+                    K_warm = _unpack_int4(
+                        K_warm.to(tl.int32), (offs_d % 2)[:, None] == 0
+                    )
+                    V_warm = _unpack_int4(
+                        V_warm.to(tl.int32), (offs_d % 2)[None, :] == 0
+                    )
+                K_warm = K_warm.to(Q.dtype)
+                V_warm = V_warm.to(Q.dtype)
                 K = tl.where(is_warm[None, :], K_warm, K_hot)
                 V = tl.where(is_warm[:, None], V_warm, V_hot)
             else:
+                cache_dim = (offs_d // 2) if PACK_INT4 else offs_d
+                packed_k_offset = (
+                    physical_block_idx[None, :] * stride_k_cache_0
+                    + kv_head_idx * stride_k_cache_2
+                    + cache_dim[:, None] * stride_k_cache_3
+                    + (seq_offset % BLOCK_SIZE)[None, :] * stride_k_cache_1
+                )
+                packed_v_offset = (
+                    physical_block_idx[:, None] * stride_v_cache_0
+                    + kv_head_idx * stride_v_cache_2
+                    + cache_dim[None, :] * stride_v_cache_3
+                    + (seq_offset % BLOCK_SIZE)[:, None] * stride_v_cache_1
+                )
                 # K : (HEAD_SIZE, TILE_SIZE)
                 K_load = tl.load(
-                    key_cache_ptr + k_offset,
+                    key_cache_ptr + packed_k_offset,
                     mask=dim_mask[:, None] & tile_mask[None, :],
                     other=0.0,
                 )
                 # V : (TILE_SIZE, HEAD_SIZE)
                 V_load = tl.load(
-                    value_cache_ptr + v_offset,
+                    value_cache_ptr + packed_v_offset,
                     mask=dim_mask[None, :] & tile_mask[:, None],
                     other=0.0,
                 )
+                if PACK_INT4:
+                    K_load = _unpack_int4(
+                        K_load.to(tl.int32), (offs_d % 2)[:, None] == 0
+                    )
+                    V_load = _unpack_int4(
+                        V_load.to(tl.int32), (offs_d % 2)[None, :] == 0
+                    )
                 K = _cast_kv_tile(K_load, Q, k_scale, KV_QUANT_MODE)
                 V = _cast_kv_tile(V_load, Q, v_scale, KV_QUANT_MODE)
 
@@ -943,7 +991,9 @@ def unified_attention(
     use_per_token_head_scales = kv_quant_mode in (
         KVQuantMode.INT8_PER_TOKEN_HEAD,
         KVQuantMode.FP8_PER_TOKEN_HEAD,
+        KVQuantMode.INT4_PER_TOKEN_HEAD,
     )
+    pack_int4 = kv_quant_mode == KVQuantMode.INT4_PER_TOKEN_HEAD
     use_hkv_mixed_read = all(
         tensor is not None
         for tensor in (
@@ -980,6 +1030,7 @@ def unified_attention(
     num_queries_per_kv = num_query_heads // num_kv_heads
     head_size = q.shape[2]
 
+    hkv_warm_pack_int4 = False
     if use_hkv_mixed_read:
         if kv_quant_mode != KVQuantMode.NONE:
             raise ValueError("Mixed HKV reads require KVQuantMode.NONE")
@@ -1026,10 +1077,9 @@ def unified_attention(
             or hkv_warm_k.shape[0] < 1
             or hkv_warm_k.shape[1] != block_size
             or hkv_warm_k.shape[2] != num_kv_heads
-            or hkv_warm_k.shape[3]
-            != head_size + torch.finfo(torch.float32).bits // 8
         ):
             raise ValueError("Incompatible WARM K/V cache layout")
+        hkv_warm_pack_int4 = warm_cache_is_packed_int4(head_size, hkv_warm_k.shape[3])
         expected_scale_shape = (
             hkv_warm_k.shape[0],
             block_size,
@@ -1113,6 +1163,11 @@ def unified_attention(
     # path (used when max_seqlen_q > 1) reads TILE_SIZE_PREFILL.
     if tuned_large_head:
         TILE_SIZE_PREFILL = 128
+
+    if pack_int4 and use_td:
+        raise ValueError(
+            "int4_per_token_head does not support tensor-descriptor KV loads"
+        )
 
     # USE_TD requires BLOCK_SIZE % TILE_SIZE == 0 (enforced by a
     # ``tl.static_assert`` in the kernel).  The default prefill tile
@@ -1327,6 +1382,8 @@ def unified_attention(
         USE_FP8=output_scale is not None,
         IS_3D=use_3d,
         KV_QUANT_MODE=kv_quant_mode,
+        PACK_INT4=pack_int4,
+        HKV_WARM_PACK_INT4=hkv_warm_pack_int4,
         Q_IS_FP8=(q.dtype == current_platform.fp8_dtype()),
         CHUNK_LOOKBACK=chunk_lookback,
         CHUNK_SIZE=chunk_size,
