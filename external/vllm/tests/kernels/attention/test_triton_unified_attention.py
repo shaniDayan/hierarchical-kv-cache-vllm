@@ -290,6 +290,105 @@ def test_logical_warm_read_ignores_overwritten_hot_source() -> None:
     torch.testing.assert_close(output, torch.full_like(output, 3), atol=0, rtol=0)
 
 
+def _unpack_signed_int4(packed: torch.Tensor, logical_head: int) -> torch.Tensor:
+    raw = packed.to(torch.int32)
+    low = raw & 0xF
+    high = (raw >> 4) & 0xF
+    low = torch.where(low >= 8, low - 16, low)
+    high = torch.where(high >= 8, high - 16, high)
+    return torch.stack((low, high), dim=-1).reshape(*packed.shape[:-1], logical_head)
+
+
+@pytest.mark.skipif(
+    not current_platform.is_cuda(), reason="Logical WARM migration requires CUDA"
+)
+@torch.inference_mode()
+def test_int4_warm_quant_and_mixed_read() -> None:
+    """Demoted blocks are packed INT4 and still attend with FP16 HOT blocks."""
+    torch.set_default_device(DEVICE_TYPE)
+    block_size = 16
+    head_size = 128
+    hot_cache = torch.randn((2, 2, block_size, 1, head_size), dtype=torch.float16)
+    original = hot_cache.clone()
+    warm_cache = torch.zeros(
+        (1, 2, block_size, 1, head_size // 2 + 4), dtype=torch.int8
+    )
+    shadow_projection = torch.full((2,), -1, dtype=torch.int32)
+    quantize_hkv_blocks_to_warm(
+        hot_kv_caches={"layer": hot_cache},
+        warm_kv_caches={"layer": warm_cache},
+        hot_to_warm_maps={"layer": shadow_projection},
+        hot_block_ids=(1,),
+        warm_slot_ids=(0,),
+        device=hot_cache.device,
+    )
+
+    k_scales, v_scales, logical_head = _get_hkv_warm_scale_views(
+        warm_cache, packed_int4=True
+    )
+    assert logical_head == head_size
+    assert int(shadow_projection[1]) == 0
+    for kv_index, scales in ((0, k_scales), (1, v_scales)):
+        codes = _unpack_signed_int4(
+            warm_cache[0, kv_index, ..., : head_size // 2], head_size
+        )
+        dequant = codes.float() * scales[0].unsqueeze(-1)
+        error = (dequant - original[1, kv_index].float()).abs()
+        assert torch.all(error <= scales[0].unsqueeze(-1) * 0.51 + 1e-3)
+
+    logical_warm_table = torch.zeros((1, 2), dtype=torch.int32)
+    logical_warm_table[0, 0] = 0
+    logical_warm_table[0, 1] = -1
+    hot_cache[1].fill_(0)
+    query = torch.randn((block_size, 1, head_size), dtype=torch.float16)
+    seq_lens = torch.tensor([block_size * 2], dtype=torch.int32)
+    block_table = torch.tensor([[1, 0]], dtype=torch.int32)
+    common = dict(
+        q=query,
+        out=None,
+        cu_seqlens_q=torch.tensor([0, block_size], dtype=torch.int32),
+        max_seqlen_q=block_size,
+        seqused_k=seq_lens,
+        max_seqlen_k=block_size * 2,
+        softmax_scale=head_size**-0.5,
+        causal=True,
+        window_size=(-1, -1),
+        block_table=block_table,
+        softcap=0,
+        q_descale=None,
+        k_descale=None,
+        v_descale=None,
+    )
+    mixed_out = torch.empty_like(query)
+    warm_k, warm_v = warm_cache.unbind(1)
+    unified_attention(
+        **{**common, "out": mixed_out},
+        k=hot_cache[:, 0],
+        v=hot_cache[:, 1],
+        hkv_warm_k=warm_k,
+        hkv_warm_v=warm_v,
+        hkv_warm_slot_table=logical_warm_table,
+        hkv_k_scale_cache=k_scales,
+        hkv_v_scale_cache=v_scales,
+    )
+
+    restored = original.clone()
+    for kv_index, scales in ((0, k_scales), (1, v_scales)):
+        codes = _unpack_signed_int4(
+            warm_cache[0, kv_index, ..., : head_size // 2], head_size
+        )
+        restored[1, kv_index] = (codes.float() * scales[0].unsqueeze(-1)).to(
+            torch.float16
+        )
+    reference = torch.empty_like(query)
+    unified_attention(
+        **{**common, "out": reference},
+        k=restored[:, 0],
+        v=restored[:, 1],
+    )
+    torch.testing.assert_close(mixed_out, reference, atol=2e-2, rtol=2e-2)
+
+
 @pytest.mark.parametrize(
     "seq_lens", [[(1, 1328), (5, 18), (129, 463)], [(1, 523), (1, 37), (1, 2011)]]
 )

@@ -359,8 +359,33 @@ def test_tokenizer_vocab_size_supports_property_and_len_fallback():
 def test_qwen_persistent_kv_byte_constants():
     assert hot_bytes_per_block() == 1_835_008
     assert warm_bytes_per_slot() == 946_176
+    assert warm_bytes_per_slot("int4") == 487_424
     assert warm_pool_storage_bytes(128) == 121_110_528
+    assert warm_pool_storage_bytes(128, "int4") == 62_390_272
     assert warm_slot_table_storage_bytes(2048, 128) == 65_536
+
+
+def test_int4_warm_budget_keeps_hot_block_count():
+    total = 4 * 1024**3
+    args = make_replay_args(
+        kv_mode="mixed",
+        warm_pool_blocks=128,
+        warm_dtype="int4",
+        demotion_start_utilization=0.8,
+        demotion_stop_utilization=0.65,
+        total_kv_budget_bytes=total,
+    )
+    budget = derive_persistent_kv_budget(args)
+
+    assert budget["layout"]["warm_dtype"] == "int4"
+    assert budget["layout"]["warm_packed_values_per_byte"] == 2
+    assert budget["layout"]["warm_bytes_per_token_head"] == 68
+    assert budget["warm_bytes_per_slot"] == 487_424
+    assert budget["derived_num_gpu_blocks"] == total // 1_835_008
+    assert budget["on_demand_warm_kv_storage_bytes"] == 62_390_272
+    assert budget["derived_hot_kv_budget_bytes"] == (
+        budget["derived_num_gpu_blocks"] * 1_835_008
+    )
 
 
 def test_all_hot_explicit_budget_derivation():
@@ -813,6 +838,53 @@ def test_fingerprint_rejects_prefix_caching_enabled_baseline():
 
     with pytest.raises(ValueError, match="enable_prefix_caching"):
         compare_baseline(result, baseline)
+
+
+def test_warm_dtype_environment_defaults_to_int8(monkeypatch):
+    monkeypatch.setenv("HKV_WARM_DTYPE", "int4")
+    apply_hkv_environment(make_replay_args())
+    assert os.environ["HKV_WARM_DTYPE"] == "int8"
+
+    apply_hkv_environment(
+        make_replay_args(
+            experiment_mode="performance",
+            kv_mode="mixed",
+            max_tokens_per_turn=16,
+            demotion_start_utilization=0.8,
+            demotion_stop_utilization=0.65,
+            warm_pool_blocks=128,
+            warm_dtype="int4",
+        )
+    )
+    assert os.environ["HKV_WARM_DTYPE"] == "int4"
+    config = build_experiment_config(
+        make_replay_args(
+            kv_mode="mixed",
+            warm_pool_blocks=128,
+            warm_dtype="int4",
+            demotion_start_utilization=0.8,
+            demotion_stop_utilization=0.65,
+        )
+    )
+    assert config["hkv_settings"]["warm_dtype"] == "int4"
+
+
+def test_warm_dtype_rejected_outside_mixed_mode():
+    with pytest.raises(SystemExit):
+        parse_args(
+            [
+                "--experiment-mode",
+                "correctness",
+                "--kv-mode",
+                "all-hot",
+                "--trace",
+                "trace.jsonl",
+                "--result-json",
+                "out.json",
+                "--warm-dtype",
+                "int4",
+            ]
+        )
 
 
 def test_apply_hkv_environment_disables_resume_progress_debug(monkeypatch):

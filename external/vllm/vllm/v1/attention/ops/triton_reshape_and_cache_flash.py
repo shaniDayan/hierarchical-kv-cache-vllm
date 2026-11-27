@@ -148,7 +148,9 @@ def reshape_and_cache_kernel_flash(
 #   3. Quantizes and stores the data + per-head scale
 #
 # Parametrised by QUANT_MAX / QUANT_MIN so the same code path works
-# for int8 (±127/128), fp8_e4m3 (±448), and other formats.
+# for int8 (±127/128), packed int4 (±7/8), fp8_e4m3 (±448), and others.
+# PACK_INT4 stores two signed nibbles in each int8 byte (even dim in the
+# low nibble) and leaves the separately addressed FP32 scale untouched.
 # ---------------------------------------------------------------------------
 @triton.jit
 def _reshape_cache_per_token_head(
@@ -182,6 +184,7 @@ def _reshape_cache_per_token_head(
     QUANT_MAX: tl.constexpr = 127.0,
     QUANT_MIN: tl.constexpr = -128.0,
     IS_INT_QUANT: tl.constexpr = False,
+    PACK_INT4: tl.constexpr = False,
 ):
     tok = tl.program_id(0)
     head = tl.program_id(1)
@@ -214,18 +217,38 @@ def _reshape_cache_per_token_head(
 
     k_q = k_h * (1.0 / k_scale)
     if IS_INT_QUANT:
-        # Round half away from zero before the int8 store truncates.
+        # Round half away from zero before the integer store truncates.
         k_q = tl.where(k_q >= 0, k_q + 0.5, k_q - 0.5)
     k_q = tl.clamp(k_q, QUANT_MIN, QUANT_MAX)
-    tl.store(
-        key_cache_ptr
-        + blk * stride_kc_blk
-        + slot_in_blk * stride_kc_slot
-        + head * stride_kc_head
-        + dim_offs,
-        k_q,
-        mask=k_mask,
-    )
+    if PACK_INT4:
+        # Even dim in the low nibble, odd dim in the high nibble.
+        # Convert 0..255 to signed int8 without saturation so both
+        # nibbles survive the store.
+        k_i = k_q.to(tl.int32)
+        k_pairs = tl.reshape(k_i, [HEAD_SIZE_PADDED // 2, 2])
+        k_shifts = tl.arange(0, 2) * 4
+        k_byte = tl.sum((k_pairs & 0xF) << k_shifts[None, :], axis=1) & 0xFF
+        k_packed = tl.where(k_byte >= 128, k_byte - 256, k_byte).to(tl.int8)
+        k_pair_offs = tl.arange(0, HEAD_SIZE_PADDED // 2)
+        tl.store(
+            key_cache_ptr
+            + blk * stride_kc_blk
+            + slot_in_blk * stride_kc_slot
+            + head * stride_kc_head
+            + k_pair_offs,
+            k_packed,
+            mask=k_pair_offs < (head_size + 1) // 2,
+        )
+    else:
+        tl.store(
+            key_cache_ptr
+            + blk * stride_kc_blk
+            + slot_in_blk * stride_kc_slot
+            + head * stride_kc_head
+            + dim_offs,
+            k_q,
+            mask=k_mask,
+        )
 
     # ---- Value: same per-head approach ------------------------------------
     v_mask = dim_offs < head_size_v
@@ -246,18 +269,35 @@ def _reshape_cache_per_token_head(
 
     v_q = v_h * (1.0 / v_scale)
     if IS_INT_QUANT:
-        # Round half away from zero before the int8 store truncates.
+        # Round half away from zero before the integer store truncates.
         v_q = tl.where(v_q >= 0, v_q + 0.5, v_q - 0.5)
     v_q = tl.clamp(v_q, QUANT_MIN, QUANT_MAX)
-    tl.store(
-        value_cache_ptr
-        + blk * stride_vc_blk
-        + slot_in_blk * stride_vc_slot
-        + head * stride_vc_head
-        + dim_offs,
-        v_q,
-        mask=v_mask,
-    )
+    if PACK_INT4:
+        v_i = v_q.to(tl.int32)
+        v_pairs = tl.reshape(v_i, [HEAD_SIZE_PADDED // 2, 2])
+        v_shifts = tl.arange(0, 2) * 4
+        v_byte = tl.sum((v_pairs & 0xF) << v_shifts[None, :], axis=1) & 0xFF
+        v_packed = tl.where(v_byte >= 128, v_byte - 256, v_byte).to(tl.int8)
+        v_pair_offs = tl.arange(0, HEAD_SIZE_PADDED // 2)
+        tl.store(
+            value_cache_ptr
+            + blk * stride_vc_blk
+            + slot_in_blk * stride_vc_slot
+            + head * stride_vc_head
+            + v_pair_offs,
+            v_packed,
+            mask=v_pair_offs < (head_size_v + 1) // 2,
+        )
+    else:
+        tl.store(
+            value_cache_ptr
+            + blk * stride_vc_blk
+            + slot_in_blk * stride_vc_slot
+            + head * stride_vc_head
+            + dim_offs,
+            v_q,
+            mask=v_mask,
+        )
 
 
 # Mapping from cache torch dtype to (QUANT_MAX, QUANT_MIN) for the
@@ -266,6 +306,9 @@ _PER_TOKEN_HEAD_QUANT_PARAMS: dict[torch.dtype, tuple[float, float]] = {
     torch.int8: (127.0, -128.0),
     FP8_DTYPE: (FP8_MAX, FP8_MIN),
 }
+# Signed INT4 uses the same rounding as INT8, on a narrower code range.
+_INT4_QUANT_MAX = 7.0
+_INT4_QUANT_MIN = -8.0
 
 
 def triton_reshape_and_cache_flash_per_token_head_quant(
@@ -276,6 +319,7 @@ def triton_reshape_and_cache_flash_per_token_head_quant(
     k_scale_cache: torch.Tensor,  # [num_blocks, block_size, num_kv_heads] float32
     v_scale_cache: torch.Tensor,  # [num_blocks, block_size, num_kv_heads] float32
     slot_mapping: torch.Tensor,  # [num_tokens]
+    pack_int4: bool = False,
 ):
     """Quantize key/value per (token, head) and write to paged cache.
 
@@ -285,15 +329,24 @@ def triton_reshape_and_cache_flash_per_token_head_quant(
 
     The quantization range (QUANT_MAX, QUANT_MIN) is derived from the
     cache tensor dtype so the same code path works for int8 and fp8.
+    ``pack_int4`` keeps that path and stores two signed INT4 values in
+    each int8 byte. The scale tensor is unchanged.
     """
     cache_dtype = key_cache.dtype
-    quant_params = _PER_TOKEN_HEAD_QUANT_PARAMS.get(cache_dtype)
-    if quant_params is None:
-        raise ValueError(
-            f"Per-token-head quantization not supported for cache dtype "
-            f"{cache_dtype}.  Supported: {list(_PER_TOKEN_HEAD_QUANT_PARAMS)}"
-        )
-    quant_max, quant_min = quant_params
+    if pack_int4:
+        if cache_dtype != torch.int8 or value_cache.dtype != torch.int8:
+            raise ValueError(
+                "Packed INT4 per-token-head cache must use torch.int8 storage"
+            )
+        quant_max, quant_min = _INT4_QUANT_MAX, _INT4_QUANT_MIN
+    else:
+        quant_params = _PER_TOKEN_HEAD_QUANT_PARAMS.get(cache_dtype)
+        if quant_params is None:
+            raise ValueError(
+                f"Per-token-head quantization not supported for cache dtype "
+                f"{cache_dtype}.  Supported: {list(_PER_TOKEN_HEAD_QUANT_PARAMS)}"
+            )
+        quant_max, quant_min = quant_params
 
     num_tokens, num_kv_heads, head_size = key.shape
     head_size_v = value.shape[2]
@@ -337,6 +390,7 @@ def triton_reshape_and_cache_flash_per_token_head_quant(
         QUANT_MAX=quant_max,
         QUANT_MIN=quant_min,
         IS_INT_QUANT=cache_dtype == torch.int8,
+        PACK_INT4=pack_int4,
         num_warps=num_warps,
     )
 

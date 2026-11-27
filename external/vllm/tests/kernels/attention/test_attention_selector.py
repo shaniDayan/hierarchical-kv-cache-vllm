@@ -530,6 +530,7 @@ def test_non_causal_autoselect_backend():
         "nvfp4",
         "fp8_per_token_head",
         "int8_per_token_head",
+        "int4_per_token_head",
     ],
 )
 def test_flash_attn_rejects_unhandled_kv_cache_dtypes(kv_cache_dtype: str):

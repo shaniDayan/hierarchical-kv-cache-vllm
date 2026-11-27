@@ -123,6 +123,9 @@ class TestIsQuantizedKvCache:
     def test_int8_per_token_head(self):
         assert is_quantized_kv_cache("int8_per_token_head")
 
+    def test_int4_per_token_head(self):
+        assert is_quantized_kv_cache("int4_per_token_head")
+
     def test_fp8_per_token_head(self):
         assert is_quantized_kv_cache("fp8_per_token_head")
 
@@ -138,6 +141,15 @@ class TestIsQuantizedKvCache:
         assert (
             get_kv_quant_mode("int8_per_token_head") == KVQuantMode.INT8_PER_TOKEN_HEAD
         )
+
+    def test_kv_quant_mode_int4(self):
+        from vllm.v1.kv_cache_interface import get_kv_quant_mode
+
+        assert (
+            get_kv_quant_mode("int4_per_token_head") == KVQuantMode.INT4_PER_TOKEN_HEAD
+        )
+        assert KVQuantMode.INT4_PER_TOKEN_HEAD.is_per_token_head
+        assert KVQuantMode.INT4_PER_TOKEN_HEAD.is_packed_int4
 
     def test_kv_quant_mode_fp8(self):
         from vllm.v1.kv_cache_interface import get_kv_quant_mode

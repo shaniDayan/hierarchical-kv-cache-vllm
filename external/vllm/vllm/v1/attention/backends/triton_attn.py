@@ -45,7 +45,9 @@ from vllm.v1.kv_cache_interface import (
     AttentionSpec,
     KVQuantMode,
     get_kv_quant_mode,
+    int4_per_token_head_padded_head_size,
     kv_cache_uses_per_token_head_scales,
+    warm_cache_is_packed_int4,
 )
 
 logger = init_logger(__name__)
@@ -58,8 +60,14 @@ NUM_PAR_SOFTMAX_SEGMENTS = 16  # Number of parallel tiled softmax segments
 
 def _get_hkv_warm_scale_views(
     kv_cache: torch.Tensor,
+    packed_int4: bool = False,
 ) -> tuple[torch.Tensor, torch.Tensor, int]:
-    """Create FP32 views over inline INT8 per-token-head scales."""
+    """Create FP32 views over inline per-token-head scales.
+
+    INT8 stores one byte per element. Packed INT4 stores two signed
+    nibbles per byte. In both layouts the FP32 scale occupies the last
+    4 bytes of each head. The returned head size is the logical width.
+    """
     if kv_cache.ndim != 5 or kv_cache.shape[1] != 2:
         raise ValueError(
             "WARM KV cache must have shape "
@@ -74,10 +82,11 @@ def _get_hkv_warm_scale_views(
     dtype_size = kv_cache.element_size()
     float32_size = torch.finfo(torch.float32).bits // 8
     scale_pad = float32_size // dtype_size
-    head_size = padded_head_size - scale_pad
-    if min(num_blocks, block_size, num_kv_heads, head_size) <= 0:
+    storage_elems = padded_head_size - scale_pad
+    head_size = storage_elems * 2 if packed_int4 else storage_elems
+    if min(num_blocks, block_size, num_kv_heads, storage_elems) <= 0:
         raise ValueError(f"Invalid WARM KV-cache shape: {tuple(kv_cache.shape)}")
-    if head_size * dtype_size % float32_size != 0:
+    if storage_elems * dtype_size % float32_size != 0:
         raise ValueError("WARM KV-cache scale storage is not FP32-aligned")
 
     raw_storage = kv_cache.untyped_storage()
@@ -93,7 +102,7 @@ def _get_hkv_warm_scale_views(
         num_kv_heads * padded_head_size * dtype_size // float32_size,
         padded_head_size * dtype_size // float32_size,
     )
-    scale_offset = head_size * dtype_size // float32_size
+    scale_offset = storage_elems * dtype_size // float32_size
     k_scale_cache = torch.as_strided(
         base_f32,
         size=scale_shape,
@@ -313,6 +322,7 @@ class TritonAttentionBackend(AttentionBackend):
         "fp8_e4m3",
         "fp8_e5m2",
         "int8_per_token_head",
+        "int4_per_token_head",
         "fp8_per_token_head",
     ]
 
@@ -354,6 +364,15 @@ class TritonAttentionBackend(AttentionBackend):
     ) -> tuple[int, ...]:
         if block_size % 16 != 0:
             raise ValueError("Block size must be a multiple of 16.")
+        if cache_dtype_str == "int4_per_token_head":
+            # Two signed INT4 values per byte, then the inline FP32 scale.
+            return (
+                num_blocks,
+                2,
+                block_size,
+                num_kv_heads,
+                int4_per_token_head_padded_head_size(head_size),
+            )
         if kv_cache_uses_per_token_head_scales(cache_dtype_str):
             # Pad head_size by sizeof(float32)/sizeof(cache_dtype) so
             # the per-head scale fits inline.  The backend extracts
@@ -680,7 +699,13 @@ class TritonAttentionImpl(AttentionImpl):
                     "with a K/V dimension of 2"
                 )
             if warm_kv_cache.dtype != torch.int8:
-                raise ValueError("Mixed HKV reads require a torch.int8 WARM cache")
+                raise ValueError(
+                    "Mixed HKV reads require torch.int8 WARM storage "
+                    "(INT8 values, or packed INT4 nibbles)"
+                )
+            packed_int4 = warm_cache_is_packed_int4(
+                kv_cache.shape[4], warm_kv_cache.shape[4]
+            )
             if kv_cache.shape[2] != warm_kv_cache.shape[2]:
                 raise ValueError("HOT and WARM KV-cache block sizes must match")
             if kv_cache.shape[3] != warm_kv_cache.shape[3]:
@@ -703,7 +728,9 @@ class TritonAttentionImpl(AttentionImpl):
                 )
 
             hkv_k_scale_cache, hkv_v_scale_cache, warm_head_size = (
-                _get_hkv_warm_scale_views(warm_kv_cache)
+                _get_hkv_warm_scale_views(
+                    warm_kv_cache, packed_int4=packed_int4
+                )
             )
             if warm_head_size != kv_cache.shape[4]:
                 raise ValueError("Unpadded WARM and HOT head sizes must match")
@@ -876,6 +903,7 @@ class TritonAttentionImpl(AttentionImpl):
                 self._k_scale_cache,
                 self._v_scale_cache,
                 slot_mapping,
+                pack_int4=self._kv_quant_mode == KVQuantMode.INT4_PER_TOKEN_HEAD,
             )
             return
         # For decoder and cross-attention, use KV cache as before.

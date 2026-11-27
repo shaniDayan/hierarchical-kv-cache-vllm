@@ -70,19 +70,48 @@ def hot_bytes_per_block() -> int:
     )
 
 
-def warm_bytes_per_slot() -> int:
+def warm_dtype_name(value: str | None) -> str:
+    """Normalize a WARM dtype flag to ``int8`` or ``int4``."""
+    raw = (value or "int8").strip().lower()
+    if raw in {"int8", "int8_per_token_head"}:
+        return "int8"
+    if raw in {"int4", "int4_per_token_head"}:
+        return "int4"
+    raise ValueError(f"WARM dtype must be 'int8' or 'int4'; got {value!r}")
+
+
+def warm_token_head_bytes(warm_dtype: str = "int8") -> int:
+    """Bytes for one K or V head in one token, including the FP32 scale.
+
+    INT8 stores ``head_dim`` bytes plus 4 scale bytes. INT4 packs the
+    head into ``head_dim // 2`` bytes and keeps the same 4-byte scale.
+    """
+    dtype_name = warm_dtype_name(warm_dtype)
+    if dtype_name == "int8":
+        return (QWEN_HEAD_DIM + WARM_INLINE_SCALE_BYTES) * WARM_DTYPE_BYTES
+    if QWEN_HEAD_DIM % 8 != 0:
+        raise ValueError(
+            "INT4 WARM requires a head size divisible by 8; "
+            f"got {QWEN_HEAD_DIM}"
+        )
+    return QWEN_HEAD_DIM // 2 + WARM_INLINE_SCALE_BYTES
+
+
+def warm_bytes_per_slot(warm_dtype: str = "int8") -> int:
     return (
         QWEN_ATTENTION_LAYERS
         * 2
         * BLOCK_SIZE
         * QWEN_KV_HEADS
-        * (QWEN_HEAD_DIM + WARM_INLINE_SCALE_BYTES)
-        * WARM_DTYPE_BYTES
+        * warm_token_head_bytes(warm_dtype)
     )
 
 
-def warm_pool_storage_bytes(warm_pool_blocks: int) -> int:
-    return warm_pool_blocks * warm_bytes_per_slot()
+def warm_pool_storage_bytes(
+    warm_pool_blocks: int,
+    warm_dtype: str = "int8",
+) -> int:
+    return warm_pool_blocks * warm_bytes_per_slot(warm_dtype)
 
 
 def warm_slot_table_storage_bytes(
@@ -142,8 +171,18 @@ def derive_persistent_kv_budget(args: argparse.Namespace) -> dict[str, Any]:
         "enforce_eager": True,
         "topology": TOPOLOGY_ASSUMPTIONS,
     }
+    requested_warm_dtype = warm_dtype_name(getattr(args, "warm_dtype", None))
+    if requested_warm_dtype != "int8" and args.kv_mode != "mixed":
+        raise ValueError("--warm-dtype is valid only in mixed mode")
+    warm_dtype = requested_warm_dtype if args.kv_mode == "mixed" else "int8"
     hot_block_bytes = hot_bytes_per_block()
-    warm_slot_bytes = warm_bytes_per_slot()
+    warm_slot_bytes = warm_bytes_per_slot(warm_dtype)
+    layout["warm_dtype"] = warm_dtype
+    layout["warm_dtype_bytes"] = (
+        WARM_DTYPE_BYTES if warm_dtype == "int8" else 1
+    )
+    layout["warm_packed_values_per_byte"] = 1 if warm_dtype == "int8" else 2
+    layout["warm_bytes_per_token_head"] = warm_token_head_bytes(warm_dtype)
     common = {
         "total_kv_budget_bytes": total_budget,
         "max_num_seqs": args.max_num_seqs,
@@ -223,7 +262,9 @@ def derive_persistent_kv_budget(args: argparse.Namespace) -> dict[str, Any]:
     # HOT→WARM maps are not subtracted until demotion actually runs.
     on_demand_warm_blocks = args.warm_pool_blocks if mixed else 0
     on_demand_warm_bytes = (
-        warm_pool_storage_bytes(on_demand_warm_blocks) if mixed else 0
+        warm_pool_storage_bytes(on_demand_warm_blocks, warm_dtype)
+        if mixed
+        else 0
     )
     on_demand_slot_table_bytes = (
         warm_slot_table_storage_bytes(args.max_model_len, args.max_num_seqs)
@@ -1401,6 +1442,10 @@ def build_experiment_config(args: argparse.Namespace) -> dict[str, Any]:
     if uniform_int8:
         hkv_settings["uniform_int8_baseline"] = True
         hkv_settings["kv_cache_dtype"] = "int8_per_token_head"
+    if mixed:
+        hkv_settings["warm_dtype"] = warm_dtype_name(
+            getattr(args, "warm_dtype", None)
+        )
     return {
         "experiment_mode": args.experiment_mode,
         "kv_mode": args.kv_mode,
@@ -2146,6 +2191,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "crosses the demotion-start threshold. Not reserved at startup."
         ),
     )
+    parser.add_argument(
+        "--warm-dtype",
+        choices=("int8", "int4"),
+        default="int8",
+        help=(
+            "Storage format for blocks demoted from FP16 HOT into WARM. "
+            "int4 packs two signed values per byte and keeps the "
+            "per-token-head FP32 scale. Default is int8."
+        ),
+    )
     parser.add_argument("--metrics-interval", type=float, default=0.05)
     parser.add_argument("--cleanup-timeout", type=float, default=2.0)
     parser.add_argument("--timeout", type=float, default=300.0)
@@ -2196,6 +2251,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         args.warm_pool_blocks is None or args.warm_pool_blocks <= 0
     ):
         parser.error("mixed mode requires positive --warm-pool-blocks")
+    if not mixed and args.warm_dtype != "int8":
+        parser.error("--warm-dtype is valid only in mixed mode")
     if not mixed and args.warm_pool_blocks is not None:
         parser.error("--warm-pool-blocks is valid only in mixed mode")
     if not mixed and args.warm_pool_blocks is None:
@@ -2226,6 +2283,11 @@ def apply_hkv_environment(args: argparse.Namespace) -> None:
         "VLLM_DISABLE_REQUEST_ID_RANDOMIZATION": "1",
         "HKV_ENABLE_PHYSICAL_TIERS": "1" if mixed else "0",
         "HKV_WARM_POOL_BLOCKS": str(args.warm_pool_blocks) if mixed else "0",
+        "HKV_WARM_DTYPE": (
+            warm_dtype_name(getattr(args, "warm_dtype", None))
+            if mixed
+            else "int8"
+        ),
         "HKV_DEBUG_DEMOTE_ONE_BLOCK": "0",
         # Drop a stale shell setting. The resume-stall tracer has been removed.
         "HKV_DEBUG_RESUME_PROGRESS": "0",
