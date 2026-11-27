@@ -2252,6 +2252,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "per-token-head FP32 scale. Default is int8."
         ),
     )
+    parser.add_argument(
+        "--warm-dtype",
+        choices=("int8", "int4"),
+        default="int8",
+        help=(
+            "Storage format for blocks demoted from FP16 HOT into WARM. "
+            "int4 packs two signed values per byte and keeps the "
+            "per-token-head FP32 scale. Default is int8."
+        ),
+    )
     parser.add_argument("--metrics-interval", type=float, default=0.05)
     parser.add_argument("--cleanup-timeout", type=float, default=2.0)
     parser.add_argument("--timeout", type=float, default=300.0)
