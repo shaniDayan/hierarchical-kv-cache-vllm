@@ -52,6 +52,7 @@ from experiments.scripts.run_qwen_bailian_replay import (
     update_observation,
     utc_now,
     validate_runtime_memory_accounting,
+    warm_dtype_name,
 )
 
 SUPPORTED_BUDGET_MODEL = "Qwen/Qwen3-0.6B"
@@ -65,6 +66,8 @@ GSM8K_SEQUENTIAL_RESUME = True
 # Questions are scored in groups so turn-1 HOT demand is one batch, not the
 # whole set. 0 restores the historical all-at-once launch.
 DEFAULT_ACCURACY_BATCH_SIZE = 8
+# Printed while a sequential turn-2 wait is still inside its timeout.
+RESUME_HEARTBEAT_SECONDS = 10.0
 
 
 class MixedDemotionBarrierTimeout(TimeoutError):
@@ -173,6 +176,14 @@ class EvaluatedSessionState:
     timed_out: bool = False
 
 
+def resolved_warm_dtype(args: argparse.Namespace) -> str:
+    """Return the WARM dtype this run stores. Only mixed mode can select INT4."""
+    requested = warm_dtype_name(getattr(args, "warm_dtype", None))
+    if args.kv_mode != "mixed":
+        return "int8"
+    return requested
+
+
 def apply_hkv_environment(args: argparse.Namespace) -> None:
     mixed = args.kv_mode == "mixed"
     uniform_int8 = args.kv_mode == "uniform-int8"
@@ -184,6 +195,7 @@ def apply_hkv_environment(args: argparse.Namespace) -> None:
             "HKV_WARM_POOL_BLOCKS": (
                 str(args.warm_pool_blocks) if mixed else "0"
             ),
+            "HKV_WARM_DTYPE": resolved_warm_dtype(args),
             "HKV_DEBUG_DEMOTE_ONE_BLOCK": "0",
             RESUME_PROGRESS_DEBUG_ENV: "0",
             "HKV_ENABLE_MULTI_BLOCK_WARM_MIGRATION": "1" if mixed else "0",
@@ -267,6 +279,7 @@ def build_experiment_fingerprint(
         "accuracy_batch_size": int(getattr(args, "accuracy_batch_size", 0)),
         "attention_backend": ATTENTION_BACKEND,
         "dtype": MODEL_DTYPE,
+        "warm_dtype": resolved_warm_dtype(args),
         "topology_assumptions": TOPOLOGY_ASSUMPTIONS,
         "enable_prefix_caching": False,
         "enforce_eager": True,
@@ -274,6 +287,17 @@ def build_experiment_fingerprint(
         "sequential_resume": GSM8K_SEQUENTIAL_RESUME,
     }
     return {"fields": fields, "sha256": sha256_json(fields)}
+
+
+def fingerprint_fields_for_baseline(fields: dict[str, Any]) -> dict[str, Any]:
+    """Workload fields compared with an all-hot baseline.
+
+    ``warm_dtype`` is recorded on the fingerprint. It is a storage choice,
+    like the KV mode, so mixed INT8 and mixed INT4 still pair with all-hot.
+    """
+    comparable = dict(fields)
+    comparable.pop("warm_dtype", None)
+    return comparable
 
 
 def load_tokenizer(model: str) -> Any:
@@ -387,6 +411,14 @@ def _task_failure(task: asyncio.Task | None) -> BaseException | None:
     return task.exception()
 
 
+def _print_resume_heartbeat() -> None:
+    print(".", end="", flush=True)
+
+
+def _print_resume_status(status: str) -> None:
+    print(f"\nresume {status}", flush=True)
+
+
 async def _wait_for_session_event(
     event: asyncio.Event,
     *,
@@ -395,33 +427,45 @@ async def _wait_for_session_event(
     session_id: str,
     what: str,
 ) -> None:
-    """Wait for a per-session event, failing immediately if the task died."""
+    """Wait for a per-session event, failing immediately if the task died.
+
+    The deadline is the caller's timeout. A '.' is printed every
+    ``RESUME_HEARTBEAT_SECONDS`` until the event arrives or that deadline
+    expires.
+    """
     failure = _task_failure(task)
     if failure is not None:
         raise RuntimeError(
             f"{session_id} task ended before {what}: {type(failure).__name__}: "
             f"{failure}"
         ) from failure
-    if task is None:
-        try:
-            await asyncio.wait_for(event.wait(), timeout=timeout)
-        except TimeoutError as exc:
-            raise TimeoutError(
-                f"sequential turn-2 resume timed out for {session_id} "
-                f"waiting for {what}"
-            ) from exc
-        return
 
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + timeout
     event_task = asyncio.create_task(event.wait())
-    done, pending = await asyncio.wait(
-        {event_task, task},
-        timeout=timeout,
-        return_when=asyncio.FIRST_COMPLETED,
-    )
-    if event_task in pending:
-        event_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await event_task
+    watched = {event_task} if task is None else {event_task, task}
+    try:
+        while True:
+            remaining = deadline - loop.time()
+            if remaining <= 0:
+                break
+            step = min(RESUME_HEARTBEAT_SECONDS, remaining)
+            await asyncio.wait(
+                watched,
+                timeout=step,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if event.is_set() or (task is not None and task.done()):
+                break
+            if deadline - loop.time() <= 0:
+                break
+            _print_resume_heartbeat()
+    finally:
+        if not event_task.done():
+            event_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await event_task
+
     if event.is_set():
         failure = _task_failure(task)
         if failure is not None:
@@ -429,20 +473,28 @@ async def _wait_for_session_event(
                 f"{session_id} task failed after {what}: "
                 f"{type(failure).__name__}: {failure}"
             ) from failure
+        _print_resume_status("ok")
         return
-    failure = _task_failure(task)
-    if failure is not None:
-        raise RuntimeError(
-            f"{session_id} task ended before {what}: {type(failure).__name__}: "
-            f"{failure}"
-        ) from failure
-    if task.done():
-        raise RuntimeError(
-            f"{session_id} task ended before {what} without completing turn 2"
+    if task is not None:
+        failure = _task_failure(task)
+        if failure is not None:
+            raise RuntimeError(
+                f"{session_id} task ended before {what}: {type(failure).__name__}: "
+                f"{failure}"
+            ) from failure
+        if task.done():
+            raise RuntimeError(
+                f"{session_id} task ended before {what} without completing turn 2"
+            )
+        _print_resume_status("timeout")
+        raise TimeoutError(
+            f"sequential turn-2 resume timed out for {session_id} waiting for {what}"
+            f" (task_done={task.done()}, cancelled={task.cancelled()})"
         )
+    _print_resume_status("timeout")
     raise TimeoutError(
-        f"sequential turn-2 resume timed out for {session_id} waiting for {what}"
-        f" (task_done={task.done()}, cancelled={task.cancelled()})"
+        f"sequential turn-2 resume timed out for {session_id} "
+        f"waiting for {what}"
     )
 
 
@@ -935,6 +987,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--demotion-start-utilization", type=float)
     parser.add_argument("--demotion-stop-utilization", type=float)
     parser.add_argument("--warm-pool-blocks", type=int)
+    parser.add_argument(
+        "--warm-dtype",
+        choices=("int8", "int4"),
+        default="int8",
+        help=(
+            "WARM storage for mixed mode. int4 packs two signed values "
+            "per byte and keeps the per-token-head FP32 scale. The budget "
+            "uses 487424 bytes per INT4 slot. Default: int8."
+        ),
+    )
     parser.add_argument("--metrics-interval", type=float, default=0.05)
     parser.add_argument("--demotion-timeout", type=float, default=30.0)
     parser.add_argument("--cleanup-timeout", type=float, default=2.0)
@@ -988,6 +1050,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--warm-pool-blocks is valid only in mixed mode")
     else:
         args.warm_pool_blocks = 0
+    if args.kv_mode != "mixed" and args.warm_dtype != "int8":
+        parser.error("--warm-dtype is valid only in mixed mode")
 
     if args.total_kv_budget_bytes is not None:
         try:
@@ -1375,6 +1439,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     result: dict[str, Any] = {
         "schema_version": RESULT_SCHEMA_VERSION,
         "kv_mode": args.kv_mode,
+        "warm_dtype": resolved_warm_dtype(args),
         "model": args.model,
         "seed": args.seed,
         "async_scheduling": GSM8K_ASYNC_SCHEDULING,
@@ -1421,8 +1486,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "fields"
         )
         diffs = fingerprint_differences(
-            fingerprint["fields"],
-            baseline_fields or {},
+            fingerprint_fields_for_baseline(fingerprint["fields"]),
+            fingerprint_fields_for_baseline(baseline_fields or {}),
         )
         if diffs:
             validation_errors.append(

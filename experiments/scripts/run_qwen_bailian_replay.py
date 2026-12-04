@@ -461,6 +461,12 @@ class SessionResult:
     turn_results: list[TurnResult] = field(default_factory=list)
     evicted: bool = False
     recomputed: bool = False
+    # Client-side view of why this session is not between turns.
+    # Demotion and idle eviction only see "idle_until_send".
+    phase: str = "not_started"
+    phase_turn: int = 0
+    phase_since: float = 0.0
+    next_send_at_seconds: float | None = None
 
 
 def select_sessions(
@@ -719,6 +725,22 @@ def print_replay_progress(
     progress: dict[str, int],
     hot_utilization: float | None,
 ) -> None:
+    """Print when work moves, and at most twice a minute while it does not.
+
+    The metrics tick is much faster than a turn. Reprinting the same counts
+    on every tick hides a stall in a flood of identical lines.
+    """
+    key = (
+        progress["completed_request_count"],
+        progress["completed_session_count"],
+        progress["total_generated_tokens"],
+    )
+    last = getattr(print_replay_progress, "_last", None)
+    if last is not None:
+        last_key, last_elapsed = last
+        if key == last_key and elapsed_seconds - last_elapsed < 30.0:
+            return
+    setattr(print_replay_progress, "_last", (key, elapsed_seconds))
     extra = ""
     if hot_utilization is not None:
         extra = f" hot_util={hot_utilization:.3f}"
@@ -1053,7 +1075,26 @@ async def run_session(
     max_tokens_per_turn: int = 1,
     run_timing: dict[str, Any] | None = None,
     live_sessions: list[SessionResult] | None = None,
+    *,
+    per_turn_max_tokens: list[int] | None = None,
+    ignore_eos: bool = True,
+    release_turn_when_finished: bool = False,
+    continuation_gate: asyncio.Lock | None = None,
 ) -> tuple[SessionResult, list[float]]:
+    """Replay one session, resubmitting the full prompt after an idle eviction.
+
+    The default policy matches the Bailian trace: non-final turns generate one
+    token and ``ignore_eos`` stays on. Callers that score real text, such as
+    the GSM8K multi-turn runner, pass ``per_turn_max_tokens`` and
+    ``ignore_eos=False`` so every user turn can finish an answer.
+
+    ``release_turn_when_finished`` holds the next user turn until the previous
+    one has stopped. The session then stays idle until its send time, which is
+    the only state demotion and idle eviction will select. When that send time
+    has already passed, ``continuation_gate`` lets one session submit the late
+    turn and waits for its first output before the next session does the same,
+    so the others remain idle and can be evicted to make room.
+    """
     SamplingParams, StreamingInput, RequestOutputKind = (
         load_vllm_sampling_types()
     )
@@ -1067,21 +1108,31 @@ async def run_session(
         scheduled_first_seconds=turns[0].send_at_seconds,
         scheduled_last_seconds=turns[-1].send_at_seconds,
     )
+    result.phase_since = time.perf_counter()
     if live_sessions is not None:
         live_sessions.append(result)
     common = {
         "temperature": 0.0,
         "seed": seed,
-        "ignore_eos": True,
+        "ignore_eos": ignore_eos,
         "output_kind": RequestOutputKind.DELTA,
     }
-    effective_max_tokens = [
-        1 if index < len(turns) - 1 else max_tokens_per_turn
-        for index in range(len(turns))
-    ]
-    # Per-turn StreamingInput sampling params keep non-final turns at 1 token.
-    # The base request must not impose a smaller lifetime cap than the final
-    # turn: effective_max_tokens[0] is 1 on every multi-turn session.
+    if per_turn_max_tokens is None:
+        effective_max_tokens = [
+            1 if index < len(turns) - 1 else max_tokens_per_turn
+            for index in range(len(turns))
+        ]
+    else:
+        if len(per_turn_max_tokens) != len(turns):
+            raise ValueError(
+                "per_turn_max_tokens must have one entry per replay turn"
+            )
+        if any(int(value) <= 0 for value in per_turn_max_tokens):
+            raise ValueError("per_turn_max_tokens entries must be positive")
+        effective_max_tokens = [int(value) for value in per_turn_max_tokens]
+    # Per-turn StreamingInput sampling params carry the turn cap. The base
+    # request must not impose a smaller lifetime cap than any turn. Under the
+    # default Bailian policy that cap is 1 on every non-final turn.
     base_params = SamplingParams(max_tokens=max(effective_max_tokens), **common)
     turn_finished = [asyncio.Event() for _ in turns]
     lateness_values: list[float] = []
@@ -1134,13 +1185,56 @@ async def run_session(
         """Run one generate() call. Return the aborted turn index, if any."""
         nonlocal finish_index
 
+        admission_held = False
+
+        def set_phase(phase: str, turn_number: int, send_at: float | None) -> None:
+            if result.phase != phase or result.phase_turn != turn_number:
+                result.phase = phase
+                result.phase_turn = turn_number
+                result.phase_since = time.perf_counter()
+            result.next_send_at_seconds = send_at
+
+        def release_admission() -> None:
+            nonlocal admission_held
+            if admission_held and continuation_gate is not None:
+                continuation_gate.release()
+                admission_held = False
+
         async def inputs():
+            nonlocal admission_held
             for i in range(start_index, len(turns)):
                 turn = turns[i]
+                # The engine asks for the next chunk as soon as this one is
+                # submitted. Waiting here keeps that chunk off the session
+                # until the turn has stopped, so the session can sit idle.
+                if release_turn_when_finished and i > start_index:
+                    set_phase(
+                        "waiting_previous_turn",
+                        turn.turn,
+                        turn.send_at_seconds,
+                    )
+                    await turn_finished[i - 1].wait()
                 target = replay_started + turn.send_at_seconds
                 delay = target - time.perf_counter()
                 if delay > 0:
+                    set_phase("idle_until_send", turn.turn, turn.send_at_seconds)
                     await asyncio.sleep(delay)
+                elif (
+                    release_turn_when_finished
+                    and continuation_gate is not None
+                    and i > start_index
+                ):
+                    # This send is already due. Submit one late continuation
+                    # at a time. Sessions still blocked here stay idle, which
+                    # is what demotion and eviction are able to select.
+                    set_phase(
+                        "waiting_admission",
+                        turn.turn,
+                        turn.send_at_seconds,
+                    )
+                    await continuation_gate.acquire()
+                    admission_held = True
+                set_phase("generating", turn.turn, turn.send_at_seconds)
                 now = time.perf_counter() - replay_started
                 actual_send = max(0.0, now)
                 # A duplicate boundary may already have stamped this turn.
@@ -1173,62 +1267,67 @@ async def run_session(
             await turn_finished[-1].wait()
 
         aborted_at: int | None = None
-        async for output in engine.generate(
-            inputs(), base_params, result.session_id
-        ):
-            if aborted_at is not None or not output.outputs:
-                continue
-            completion = output.outputs[0]
-            token_ids = list(completion.token_ids)
-            now = time.perf_counter() - replay_started
-            if run_timing is not None:
-                run_timing["last_output_received"] = utc_now()
-                run_timing["last_output_received_seconds"] = now
-            # Idle eviction aborts the session while it is waiting for the
-            # next turn, which has not been submitted yet. A duplicate
-            # turn-boundary signal can also arrive before that submit;
-            # closing the unsent turn would leave it without a send time.
-            waiting_to_send = (
-                finish_index < len(turns)
-                and actual_send_times[finish_index] is None
-            )
-            if waiting_to_send and completion.finish_reason == "abort":
-                discard_open_turn(finish_index)
-                aborted_at = finish_index
-            if waiting_to_send:
-                continue
-            recording_turn = bool(token_ids) and finish_index < len(turns)
-            if recording_turn and result.first_output_seconds is None:
-                result.first_output_seconds = now
-            if (
-                recording_turn
-                and turn_first_output_times[finish_index] is None
+        try:
+            async for output in engine.generate(
+                inputs(), base_params, result.session_id
             ):
-                turn_first_output_times[finish_index] = now
-            if recording_turn:
-                turn_generated_tokens[finish_index] += len(token_ids)
-                turn_generated_token_ids[finish_index].extend(token_ids)
-                sync_generated_summary()
-            # The stream-finished sentinel can also report abort after every
-            # turn has already completed; that one is not a recompute.
-            if (
-                completion.finish_reason == "abort"
-                and finish_index < len(turns)
-            ):
-                discard_open_turn(finish_index)
-                aborted_at = finish_index
-                continue
-            if completion.finish_reason and finish_index < len(turn_finished):
-                finished_now = time.perf_counter() - replay_started
-                if actual_send_times[finish_index] is None:
-                    actual_send_times[finish_index] = finished_now
-                turn_finished_times[finish_index] = finished_now
-                turn_finish_reasons[finish_index] = completion.finish_reason
-                if turn_first_output_times[finish_index] is None:
-                    turn_first_output_times[finish_index] = finished_now
-                turn_finished[finish_index].set()
-                finish_index += 1
-                result.completed_turns = finish_index
+                if aborted_at is not None or not output.outputs:
+                    continue
+                completion = output.outputs[0]
+                token_ids = list(completion.token_ids)
+                now = time.perf_counter() - replay_started
+                if run_timing is not None:
+                    run_timing["last_output_received"] = utc_now()
+                    run_timing["last_output_received_seconds"] = now
+                # Idle eviction aborts the session while it is waiting for the
+                # next turn, which has not been submitted yet. A duplicate
+                # turn-boundary signal can also arrive before that submit;
+                # closing the unsent turn would leave it without a send time.
+                waiting_to_send = (
+                    finish_index < len(turns)
+                    and actual_send_times[finish_index] is None
+                )
+                if waiting_to_send and completion.finish_reason == "abort":
+                    discard_open_turn(finish_index)
+                    aborted_at = finish_index
+                if waiting_to_send:
+                    continue
+                if admission_held and (token_ids or completion.finish_reason):
+                    release_admission()
+                recording_turn = bool(token_ids) and finish_index < len(turns)
+                if recording_turn and result.first_output_seconds is None:
+                    result.first_output_seconds = now
+                if (
+                    recording_turn
+                    and turn_first_output_times[finish_index] is None
+                ):
+                    turn_first_output_times[finish_index] = now
+                if recording_turn:
+                    turn_generated_tokens[finish_index] += len(token_ids)
+                    turn_generated_token_ids[finish_index].extend(token_ids)
+                    sync_generated_summary()
+                # The stream-finished sentinel can also report abort after every
+                # turn has already completed; that one is not a recompute.
+                if (
+                    completion.finish_reason == "abort"
+                    and finish_index < len(turns)
+                ):
+                    discard_open_turn(finish_index)
+                    aborted_at = finish_index
+                    continue
+                if completion.finish_reason and finish_index < len(turn_finished):
+                    finished_now = time.perf_counter() - replay_started
+                    if actual_send_times[finish_index] is None:
+                        actual_send_times[finish_index] = finished_now
+                    turn_finished_times[finish_index] = finished_now
+                    turn_finish_reasons[finish_index] = completion.finish_reason
+                    if turn_first_output_times[finish_index] is None:
+                        turn_first_output_times[finish_index] = finished_now
+                    turn_finished[finish_index].set()
+                    finish_index += 1
+                    result.completed_turns = finish_index
+        finally:
+            release_admission()
         return aborted_at
 
     finish_index = 0
@@ -1262,6 +1361,11 @@ async def run_session(
     except asyncio.CancelledError:
         cancelled = True
 
+    if result.completed_turns == result.turns:
+        result.phase = "finished"
+        result.phase_turn = result.turns
+        result.phase_since = time.perf_counter()
+        result.next_send_at_seconds = None
     if result.generated_token_sha256 == "":
         sync_generated_summary()
     result.finished_seconds = time.perf_counter() - replay_started
@@ -2220,7 +2324,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--result-json", type=Path, required=True)
     parser.add_argument("--baseline-json", type=Path)
     parser.add_argument("--model", default="Qwen/Qwen3-0.6B")
-    parser.add_argument("--time-scale", type=float, default=0.01)
+    parser.add_argument(
+        "--time-scale",
+        type=float,
+        default=1.0,
+        help=(
+            "Scale applied to trace timestamps before turns are sent. "
+            "1.0 is real time and is the default. Values below 1.0 "
+            "compress the arrival schedule."
+        ),
+    )
     parser.add_argument("--request-type", default="text")
     parser.add_argument("--min-turns", type=int, default=2)
     parser.add_argument("--max-input-length", type=int, default=1024)
@@ -2240,16 +2353,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "Maximum WARM blocks to allocate on demand after HOT utilization "
             "crosses the demotion-start threshold. Mixed budgeting reserves "
             "this pool, its maps, and the slot table before sizing HOT."
-        ),
-    )
-    parser.add_argument(
-        "--warm-dtype",
-        choices=("int8", "int4"),
-        default="int8",
-        help=(
-            "Storage format for blocks demoted from FP16 HOT into WARM. "
-            "int4 packs two signed values per byte and keeps the "
-            "per-token-head FP32 scale. Default is int8."
         ),
     )
     parser.add_argument(

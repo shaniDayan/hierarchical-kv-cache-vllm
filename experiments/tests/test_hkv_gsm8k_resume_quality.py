@@ -43,11 +43,14 @@ from experiments.scripts.run_hkv_gsm8k_resume_quality import (
     MixedDemotionBarrierTimeout,
     SequentialResumeTracker,
     abort_ballast,
+    _wait_for_session_event,
     apply_hkv_environment,
     build_experiment_fingerprint,
+    fingerprint_fields_for_baseline,
     generation_parameters,
     gsm8k_engine_args_kwargs,
     parse_args,
+    resolved_warm_dtype,
     prepare_workload,
     record_pre_resume_inspect,
     resume_turn2_sequentially,
@@ -347,6 +350,105 @@ def test_quality_summary_excludes_unconfirmed_mixed_sessions():
     assert summary["n_eligible"] == 1
     assert summary["n_exact_match"] == 1
     assert summary["excluded_sessions"][0]["session_id"] == "gsm8k-0001"
+    assert summary["all_sessions_accuracy"] == 1.0
+    assert summary["warm_at_resume_accuracy"] == 1.0
+    assert summary["mixed_read_accuracy"] == 1.0
+    assert summary["accuracy_exact_match"] == summary["warm_at_resume_accuracy"]
+    assert summary["accuracy_counts"] == {
+        "all_sessions": {"n_completed": 2, "n_exact_match": 2},
+        "warm_at_resume": {"n_warm": 1, "n_exact_match": 1},
+        "mixed_read": {"n_mixed_read": 1, "n_exact_match": 1},
+    }
+
+
+def test_quality_summary_reports_three_exact_match_rates():
+    def session(
+        session_id: str,
+        *,
+        exact_match: bool,
+        warm: bool,
+        mixed_read_steps: int,
+        exclusion_reason: str | None,
+        timed_out: bool = False,
+    ) -> SessionQuality:
+        return SessionQuality(
+            session_id=session_id,
+            question_index=int(session_id[-1]),
+            gold_value=1,
+            final_text="#### 1" if exact_match else "#### 0",
+            extracted_value=1 if exact_match else 0,
+            parse_failure=False,
+            exact_match=exact_match,
+            complete_historical_blocks=2,
+            pre_resume_warm_confirmed=warm,
+            attention_had_warm_slots=mixed_read_steps > 0 and warm,
+            mixed_read_steps=mixed_read_steps,
+            warm_logical_blocks_observed=2 if warm else 0,
+            exclusion_reason=exclusion_reason,
+            timed_out=timed_out,
+        )
+
+    sessions = [
+        session(
+            "gsm8k-0000",
+            exact_match=True,
+            warm=True,
+            mixed_read_steps=2,
+            exclusion_reason=None,
+        ),
+        session(
+            "gsm8k-0001",
+            exact_match=False,
+            warm=True,
+            mixed_read_steps=0,
+            exclusion_reason=EXCLUSION_NO_RESUMED_MIXED_READ,
+        ),
+        session(
+            "gsm8k-0002",
+            exact_match=True,
+            warm=False,
+            mixed_read_steps=4,
+            exclusion_reason=EXCLUSION_NOT_WARM_BEFORE_RESUME,
+        ),
+        session(
+            "gsm8k-0003",
+            exact_match=True,
+            warm=False,
+            mixed_read_steps=0,
+            exclusion_reason=EXCLUSION_NOT_WARM_BEFORE_RESUME,
+        ),
+        session(
+            "gsm8k-0004",
+            exact_match=True,
+            warm=True,
+            mixed_read_steps=3,
+            exclusion_reason=None,
+            timed_out=True,
+        ),
+    ]
+    counts = {
+        "all_sessions": {"n_completed": 4, "n_exact_match": 3},
+        "warm_at_resume": {"n_warm": 2, "n_exact_match": 1},
+        "mixed_read": {"n_mixed_read": 2, "n_exact_match": 2},
+    }
+
+    mixed = quality_summary(sessions, kv_mode="mixed")
+    assert mixed["n_eligible"] == 1
+    assert mixed["n_exact_match"] == 1
+    assert mixed["all_sessions_accuracy"] == 0.75
+    assert mixed["warm_at_resume_accuracy"] == 0.5
+    assert mixed["mixed_read_accuracy"] == 1.0
+    assert mixed["accuracy_exact_match"] == mixed["warm_at_resume_accuracy"]
+    assert mixed["accuracy_counts"] == counts
+
+    all_hot = quality_summary(sessions, kv_mode="all-hot")
+    assert all_hot["n_eligible"] == 4
+    assert all_hot["n_exact_match"] == 3
+    assert all_hot["all_sessions_accuracy"] == 0.75
+    assert all_hot["warm_at_resume_accuracy"] == 0.5
+    assert all_hot["mixed_read_accuracy"] == 1.0
+    assert all_hot["accuracy_exact_match"] == all_hot["all_sessions_accuracy"]
+    assert all_hot["accuracy_counts"] == counts
 
 
 def test_pair_quality_counts_divergences_on_eligible_mixed_only():
@@ -509,6 +611,8 @@ def test_all_hot_and_mixed_fingerprints_match_except_treatment():
     )
     left = build_experiment_fingerprint(all_hot, subset, plans)
     right = build_experiment_fingerprint(mixed, subset, plans)
+    assert left["fields"]["warm_dtype"] == "int8"
+    assert right["fields"]["warm_dtype"] == "int8"
     assert left["sha256"] == right["sha256"]
     assert fingerprint_differences(left["fields"], right["fields"]) == []
     assert left["fields"]["async_scheduling"] is True
@@ -615,6 +719,216 @@ def test_apply_hkv_environment_disables_resume_progress_debug(monkeypatch):
     )
     apply_hkv_environment(args)
     assert os.environ[RESUME_PROGRESS_DEBUG_ENV] == "0"
+    assert os.environ["HKV_WARM_DTYPE"] == "int8"
+
+
+def _mixed_budget_argv(*extra: str) -> list[str]:
+    return [
+        "--kv-mode",
+        "mixed",
+        "--preflight",
+        "--total-kv-budget-bytes",
+        "3758096384",
+        "--warm-pool-blocks",
+        "1024",
+        "--demotion-start-utilization",
+        "0.8",
+        "--demotion-stop-utilization",
+        "0.65",
+        *extra,
+    ]
+
+
+def test_warm_dtype_defaults_to_int8_and_int4_is_mixed_only():
+    all_hot = parse_args(
+        [
+            "--kv-mode",
+            "all-hot",
+            "--preflight",
+            "--total-kv-budget-bytes",
+            "3758096384",
+        ]
+    )
+    uniform = parse_args(
+        [
+            "--kv-mode",
+            "uniform-int8",
+            "--preflight",
+            "--total-kv-budget-bytes",
+            "3758096384",
+        ]
+    )
+    mixed = parse_args(_mixed_budget_argv())
+    assert all_hot.warm_dtype == "int8"
+    assert uniform.warm_dtype == "int8"
+    assert mixed.warm_dtype == "int8"
+    assert resolved_warm_dtype(all_hot) == "int8"
+    int4 = parse_args(_mixed_budget_argv("--warm-dtype", "int4"))
+    assert int4.warm_dtype == "int4"
+    assert resolved_warm_dtype(int4) == "int4"
+    for mode in ("all-hot", "uniform-int8"):
+        with pytest.raises(SystemExit):
+            parse_args(
+                [
+                    "--kv-mode",
+                    mode,
+                    "--preflight",
+                    "--warm-dtype",
+                    "int4",
+                    "--total-kv-budget-bytes",
+                    "3758096384",
+                ]
+            )
+
+
+def test_int8_budget_is_unchanged_by_the_warm_dtype_default():
+    commands = [
+        [
+            "--kv-mode",
+            "all-hot",
+            "--preflight",
+            "--total-kv-budget-bytes",
+            "3758096384",
+        ],
+        [
+            "--kv-mode",
+            "uniform-int8",
+            "--preflight",
+            "--total-kv-budget-bytes",
+            "3758096384",
+        ],
+        _mixed_budget_argv("--warm-dtype", "int8"),
+    ]
+    for argv in commands:
+        args = parse_args(argv)
+        historical = Namespace(**vars(args))
+        del historical.warm_dtype
+        assert derive_persistent_kv_budget(args) == derive_persistent_kv_budget(
+            historical
+        )
+
+
+def test_mixed_int4_budget_uses_487424_byte_slots(monkeypatch):
+    monkeypatch.setenv("HKV_WARM_DTYPE", "int8")
+    int8_args = parse_args(_mixed_budget_argv())
+    int4_args = parse_args(_mixed_budget_argv("--warm-dtype", "int4"))
+    int8_budget = derive_persistent_kv_budget(int8_args)
+    int4_budget = derive_persistent_kv_budget(int4_args)
+    assert int8_budget["layout"]["warm_dtype"] == "int8"
+    assert int4_budget["warm_bytes_per_slot"] == 487424
+    assert int4_budget["layout"]["warm_dtype"] == "int4"
+    assert int4_budget["derived_warm_kv_storage_bytes"] == 1024 * 487424
+    assert (
+        int4_budget["derived_hot_kv_budget_bytes"]
+        > int8_budget["derived_hot_kv_budget_bytes"]
+    )
+    apply_hkv_environment(int8_args)
+    assert os.environ["HKV_WARM_DTYPE"] == "int8"
+    apply_hkv_environment(int4_args)
+    assert os.environ["HKV_WARM_DTYPE"] == "int4"
+
+
+def test_mixed_int4_fingerprint_records_dtype_and_still_pairs():
+    subset = load_gsm8k_subset(FIXTURE_DIR, num_questions=4, num_shots=5)
+    plans = build_prompt_plans(subset, StubTokenizer())
+    common = dict(
+        dataset_dir=FIXTURE_DIR,
+        model="Qwen/Qwen3-0.6B",
+        seed=0,
+        num_questions=4,
+        num_shots=5,
+        start_index=0,
+        shot_start_index=0,
+        max_tokens=64,
+        gpu_memory_utilization=0.6,
+        max_model_len=4096,
+        max_num_seqs=128,
+        num_ballast_sessions=8,
+        total_kv_budget_bytes=3758096384,
+    )
+    all_hot = Namespace(
+        kv_mode="all-hot",
+        warm_pool_blocks=0,
+        demotion_start_utilization=None,
+        demotion_stop_utilization=None,
+        warm_dtype="int8",
+        **common,
+    )
+    mixed = Namespace(
+        kv_mode="mixed",
+        warm_pool_blocks=1024,
+        demotion_start_utilization=0.8,
+        demotion_stop_utilization=0.65,
+        warm_dtype="int4",
+        **common,
+    )
+    left = build_experiment_fingerprint(all_hot, subset, plans)
+    right = build_experiment_fingerprint(mixed, subset, plans)
+    assert right["fields"]["warm_dtype"] == "int4"
+    assert fingerprint_differences(left["fields"], right["fields"]) == [
+        "warm_dtype"
+    ]
+    assert (
+        fingerprint_differences(
+            fingerprint_fields_for_baseline(left["fields"]),
+            fingerprint_fields_for_baseline(right["fields"]),
+        )
+        == []
+    )
+
+
+def test_resume_wait_prints_dots_then_ok(capsys, monkeypatch):
+    monkeypatch.setattr(
+        "experiments.scripts.run_hkv_gsm8k_resume_quality.RESUME_HEARTBEAT_SECONDS",
+        0.02,
+    )
+
+    async def _run():
+        event = asyncio.Event()
+
+        async def release() -> None:
+            await asyncio.sleep(0.05)
+            event.set()
+
+        releaser = asyncio.create_task(release())
+        await _wait_for_session_event(
+            event,
+            task=None,
+            timeout=1.0,
+            session_id="gsm8k-0000",
+            what="turn2_done",
+        )
+        await releaser
+
+    asyncio.run(_run())
+    text = capsys.readouterr().out
+    assert "." in text
+    assert "resume ok" in text
+    assert "resume timeout" not in text
+
+
+def test_resume_wait_prints_timeout_and_keeps_the_timeout_error(
+    capsys, monkeypatch
+):
+    monkeypatch.setattr(
+        "experiments.scripts.run_hkv_gsm8k_resume_quality.RESUME_HEARTBEAT_SECONDS",
+        0.02,
+    )
+
+    async def _run():
+        with pytest.raises(TimeoutError, match="waiting for turn2_done"):
+            await _wait_for_session_event(
+                asyncio.Event(),
+                task=None,
+                timeout=0.07,
+                session_id="gsm8k-0000",
+                what="turn2_done",
+            )
+
+    asyncio.run(_run())
+    text = capsys.readouterr().out
+    assert "." in text
+    assert text.rstrip().endswith("resume timeout")
 
 
 def test_inspect_hkv_request_is_read_only_and_includes_stats():
@@ -701,6 +1015,15 @@ def test_peak_warm_alone_does_not_make_a_session_eligible():
     summary = quality_summary([session], kv_mode="mixed")
     assert summary["n_eligible"] == 0
     assert summary["accuracy_exact_match"] is None
+    assert summary["warm_at_resume_accuracy"] is None
+    assert summary["mixed_read_accuracy"] is None
+    assert summary["all_sessions_accuracy"] == 1.0
+    assert summary["accuracy_counts"]["all_sessions"] == {
+        "n_completed": 1,
+        "n_exact_match": 1,
+    }
+    assert summary["accuracy_counts"]["warm_at_resume"]["n_warm"] == 0
+    assert summary["accuracy_counts"]["mixed_read"]["n_mixed_read"] == 0
     assert summary["n_confirmed_warm_or_mixed_read"] == 0
 
 
@@ -1481,6 +1804,10 @@ def test_turn2_timeout_marks_one_session_and_continues():
         assert summary["n_timed_out"] == 1
         assert summary["n_exact_match"] == 1
         assert summary["accuracy_exact_match"] == 1.0
+        assert summary["all_sessions_accuracy"] == 1.0
+        assert summary["warm_at_resume_accuracy"] == 1.0
+        assert summary["mixed_read_accuracy"] == 1.0
+        assert summary["accuracy_counts"]["all_sessions"]["n_completed"] == 1
         assert summary["timed_out_sessions"] == [
             {"session_id": "gsm8k-0001", "question_index": 1}
         ]

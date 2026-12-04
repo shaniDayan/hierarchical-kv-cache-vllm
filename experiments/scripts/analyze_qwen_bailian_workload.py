@@ -945,9 +945,9 @@ def mixed_hot_start_threshold_blocks(
 ) -> int:
     """Smallest HOT occupancy with occupancy / hot_blocks >= start_utilization.
 
-    Mixed startup HOT matches all-hot. A 4 GiB budget is 2,340 HOT blocks.
-    1,871 / 2,340 < 0.80, while 1,872 / 2,340 >= 0.80, so demotion begins
-    at 1,872 HOT blocks.
+    Mixed WARM-1024 keeps 1,812 HOT blocks under a 4 GiB budget after the
+    WARM pool, maps, and slot table are reserved. 1,449 / 1,812 < 0.80,
+    while 1,450 / 1,812 >= 0.80, so demotion begins at 1,450 HOT blocks.
     """
     if hot_blocks <= 0:
         return 0

@@ -1342,6 +1342,22 @@ class Scheduler(SchedulerInterface):
                 "state transition is pending"
             )
 
+        # Async scheduling may already have another decode step in flight
+        # when this continuation is applied (the turn stopped on EOS or
+        # max tokens, and the next user chunk was queued). Those placeholder
+        # tokens are not in the token list. Count them as stale output
+        # frames and remove them from the computed-token total before the
+        # keep/discard slice below, or the late frame makes
+        # num_output_placeholders negative.
+        in_flight = session.num_output_placeholders
+        if in_flight:
+            session.async_tokens_to_discard += in_flight
+            session.num_computed_tokens = max(
+                0, session.num_computed_tokens - in_flight
+            )
+            session.num_output_placeholders = 0
+            session.spec_token_ids = []
+
         # Keep computed output tokens and discard only the extra sampled
         # token. Never truncate tokens that already belong to the prompt;
         # a new turn can arrive while the previous prompt is still being

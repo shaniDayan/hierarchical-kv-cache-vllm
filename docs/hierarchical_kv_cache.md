@@ -1,469 +1,367 @@
 # Hierarchical KV Cache Implementation Guide
 
-This document describes the time-aware hierarchical KV-cache system added to vLLM
-as part of this project. Its goal is to explain the overall architecture, document
-the modified and newly added files, show how the components interact, and provide
-a reference for runtime validation, test suites, and experimental replay tools.
+This document describes the pressure-aware hierarchical KV cache in this tree.
+Active, new, incomplete, and shared blocks stay in the FP16 GPU **HOT** pool.
+Complete private blocks of inactive resumable sessions can move to a separate
+INT8 GPU **WARM** pool, with one FP32 scale per token per head. Demotion is
+driven by HOT utilization. The Bailian replay in
+`experiments/scripts/run_qwen_bailian_replay.py` uses that pressure path and
+leaves the older idle-time thresholds unset.
 
-The system extends the standard vLLM KV-cache architecture by allowing request
-history to move between different storage tiers according to elapsed inactivity
-between conversational turns. The primary objective is to reduce the high-precision
-GPU KV-cache capacity occupied by idle conversational sessions while allowing them
-to resume seamlessly without recomputing their full context.
+There is no CPU **COLD** tier. `KVBlockState.COLD` and the idle-time classifier
+remain in the tree; the worker executes only `HOT → WARM`.
 
-## Target Storage Hierarchy
+## Storage
 
-| Tier | Representation | Storage Location | Implementation Status |
+| Tier | What it holds | Where it lives | Status |
 | :--- | :--- | :--- | :--- |
-| **HOT** | FP16 / BF16 high-precision | GPU memory (standard vLLM cache) | Fully implemented |
-| **WARM** | INT8 with dynamic per-token-head scales | Dedicated GPU WARM pool | Fully implemented |
-| **COLD** | Quantized representation | CPU memory (host offload) | Deferred / Planned |
+| **HOT** | FP16 blocks for running requests, newly allocated tokens, incomplete tail blocks, shared blocks (`ref_cnt > 1`), and the reserved null block | Standard vLLM GPU block pool | Implemented. Physical HOT/WARM mode requires `hot_kv_dtype == torch.float16`. |
+| **WARM** | INT8 copies of complete private blocks from inactive resumable sessions, plus inline per-token per-head FP32 scales | Dedicated GPU pool of `HKV_WARM_POOL_BLOCKS` slots. Allocated on the first demotion and kept for the rest of the run. | Implemented. The replay default is INT8. `--warm-dtype int4` / `HKV_WARM_DTYPE` selects packed INT4 with the same FP32 scale. |
+| **COLD** | — | — | Not implemented. No CPU pool, prefetch, or host restore. |
 
-### Logical Hierarchy vs. Physical Implementation
+What stays HOT inside a demoted session:
 
-The classification model defines three logical states:
+- The incomplete tail: `plan_request_kv_state()` keeps logical indexes at or past `num_computed_tokens // block_size`.
+- Shared prefix-cache blocks (`ref_cnt > 1`) and unreferenced blocks (`ref_cnt == 0`).
+- The null block. After a successful commit, a demoted logical slot is replaced by `null_block`. Attention finds the INT8 copy through the WARM slot table, not through that placeholder.
 
-- **HOT** — active or recently active conversational sessions.
-- **WARM** — temporarily inactive conversational sessions.
-- **COLD** — sessions that have remained inactive for an extended period.
+Request-level `request.kv_cache_state` is not the same thing as block residency.
+A successful demotion sets the request to `WARM`. On the next streaming turn,
+`_update_request_as_session()` sets it back to `HOT` and does not copy history
+back to FP16. Historical blocks stay in `HKVWarmMigrationManager.warm_residency`.
+New prompt and generated tokens allocate HOT blocks. A later pressure pass can
+demote only the new complete private HOT blocks.
 
-The current implementation completes the full **HOT → WARM** physical lifecycle:
-- Inactivity-based session classification in the scheduler;
-- Multi-block physical quantization (FP16/BF16 → INT8 with inline FP32 scales);
-- Transactional WARM slot reservation and logical residency tracking;
-- CUDA-fenced execution and ordered worker-to-scheduler result signaling;
-- Reclaiming and recycling physical HOT blocks in the standard block pool;
-- Single-pass mixed HOT/WARM attention reads during resumed inference;
-- Non-blocking handling of streaming updates and client finish/abort during in-flight migrations;
-- Robust lifecycle cleanup upon request completion, preemption, or abort.
-
-> [!NOTE]
-> **Physical COLD Tier Deferred**: CPU offloading, CPU memory pooling, prefetching,
-> and host-to-device restoration paths are not implemented and are intentionally deferred.
-> While `classify_request_kv_state()` logically returns `COLD` when $T_{\text{idle}} \ge T_{\text{cold}}$,
-> the scheduler clamps a direct $\text{HOT} \rightarrow \text{COLD}$ classification to
-> $\text{HOT} \rightarrow \text{WARM}$, and a request already in `WARM` remains in `WARM`
-> rather than scheduling a $\text{WARM} \rightarrow \text{COLD}$ transition.
-
----
-
-## Architecture Overview
-
-A conversational request begins execution in the **HOT** state.
+## Architecture
 
 ```text
-       Active Session
-             |
-             v
-   Standard HOT Allocation (FP16/BF16)
-             |
-             | Inactivity T_idle >= T_hot
-             v
-   HOT -> WARM Demotion (INT8 Quantization)
-             |
-             v
-   Physical HOT Block Reclaimed & Recycled
-             |
-             | Session Resumes
-             v
-   Mixed Attention: WARM History (INT8) + New Generation (HOT FP16)
-             |
-             | Subsequent Inactivity
-             v
-   Additional Completed HOT Blocks -> WARM
+schedule()
+    |
+    v
+_classify_idle_kv_sessions()
+    |
+    |  kv_cache_demotion_start_utilization is set
+    v
+_demote_kv_sessions_under_pressure()
+    usable HOT = num_gpu_blocks - 1
+    used / usable >= start
+    oldest-activity WAITING_FOR_STREAMING_REQ sessions
+    plan until projected used / usable <= stop
+    |
+    v
+_plan_kv_state_transition()
+    KVCacheManager.plan_request_kv_state()
+    pending KVCacheStateTransition
+    |
+    v
+SchedulerOutput.kv_cache_state_transitions
+    |
+    v
+GPU worker: allocate WARM pool on first HOT->WARM
+    HKVWarmMigrationManager.migrate()
+    quantize FP16 blocks to INT8 + FP32 scales
+    CUDA stream fence, then SUCCESS
+    |
+    v
+Scheduler._validate_kv_cache_transition_results()
+    KVCacheManager.commit_request_kv_transition()
+    logical slot -> null_block, HOT block returned to BlockPool
+    |
+    |  next turn
+    v
+request.kv_cache_state = HOT
+history remains WARM
+Triton attention reads INT8 history and FP16 new blocks
 ```
 
-### End-to-End Transition Lifecycle
+`schedule()` calls `_classify_idle_kv_sessions()` at the start of the step,
+before it admits running or waiting work. When
+`kv_cache_demotion_start_utilization` is set, that method returns
+`_demote_kv_sessions_under_pressure()` and does not read idle time.
 
-1. **Inactivity Classification**:
-   The scheduler monitors idle resumable sessions waiting for streaming input (`WAITING_FOR_STREAMING_REQ`). When elapsed idle time satisfies $T_{\text{idle}} \ge T_{\text{hot}}$, the scheduler identifies candidate requests for demotion.
-2. **Planning**:
-   The scheduler queries `KVCacheManager.plan_request_kv_state()`. The manager selects eligible completed prefix blocks (`num_computed_tokens // block_size`), skipping shared prefix blocks (`ref_cnt > 1`), incomplete tail blocks, and null placeholders.
-3. **Dispatch**:
-   The planned block transitions are packaged into a `KVCacheStateTransition` with a unique transition ID and attached to `SchedulerOutput.kv_cache_state_transitions`.
-4. **Worker Execution & Quantization**:
-   `Worker` forwards transitions to `GPUModelRunner.handle_kv_cache_state_transitions()`. The runner validates request presence and block tables, then delegates to `HKVWarmMigrationManager.migrate()`.
-   - `HKVWarmSlotAllocator` transactionally reserves required WARM slots.
-   - `quantize_hkv_blocks_to_warm()` launches the Triton per-token-head quantization kernel, converting FP16/BF16 KV blocks into INT8 format with FP32 scales stored in padded head dimensions.
-   - If quantization succeeds, the reservation is committed, logical residency `(request_id, cache_group_index, logical_block_index) -> warm_slot_id` is recorded, and the residency revision counter increments.
-   - If an error occurs (such as capacity exhaustion), newly allocated slots are rolled back.
-5. **Ordered Result Signaling & CUDA Stream Fencing**:
-   `GPUModelRunner` synchronizes the current CUDA stream (`torch.cuda.current_stream(device).synchronize()`) before emitting a `SUCCESS` result when new quantization work was enqueued. Results are assembled in index-preserved order (`indexed_results`) and returned to the scheduler via `ModelRunnerOutput.kv_cache_transition_results`.
-6. **Validation & Scheduler Commit**:
-   `Scheduler._validate_kv_cache_transition_results()` validates result signatures and ordering against pending transitions. On `SUCCESS`, `KVCacheManager.commit_request_kv_transition()` revalidates source blocks, substitutes `null_block` placeholders in the logical block table, and releases the original physical HOT blocks back to `BlockPool.free_blocks()` for immediate reuse.
-7. **Mixed Resumption**:
-   When a conversational session resumes, newly generated tokens allocate fresh HOT blocks. During attention, `GPUModelRunner.prepare_attn()` translates logical WARM residency into `hkv_warm_slot_table`. The Triton unified attention kernel performs disjoint memory loads, reading INT8 KV data + dynamic scales for WARM blocks and high-precision KV data for HOT blocks in a single pass.
-8. **Lifecycle & Cleanup**:
-   When requests finish, abort, or are preempted, `GPUModelRunner.finish_requests()` calls `hkv_warm_migration_manager.release_request(req_id)`, freeing WARM slots back to the allocator heap.
+### Pressure policy
 
----
+Utilization uses the usable HOT pool. The null block is excluded:
 
-## Main Components
+```text
+usable = block_pool.num_gpu_blocks - 1
+used   = usable - block_pool.get_num_free_blocks()
+u      = used / usable
+```
 
-### Scheduler (`vllm/v1/core/sched/scheduler.py`)
-- **Responsibilities**: Request lifecycle management, inactivity monitoring, transition dispatch, transition result validation, and deferred lifecycle handling.
-- **HOT → WARM Role**: Scans `WAITING_FOR_STREAMING_REQ` sessions in `_classify_idle_kv_sessions()`. Generates `KVCacheStateTransition` descriptors. Validates incoming worker acknowledgments in `_validate_kv_cache_transition_results()`.
-- **In-Flight Lifecycle Protection**:
-  - If a streaming input arrives while a transition is pending, `_try_promote_blocked_waiting_request()` returns `False`, leaving the session in `WAITING_FOR_STREAMING_REQ` and buffering tokens in `streaming_queue` without assertion failures.
-  - If a client finish or abort arrives while a transition is pending, the request is recorded in `_pending_finish_requests` and its removal is deferred until the worker ACK completes.
+Demotion starts when `u >= kv_cache_demotion_start_utilization`. Below that
+bound, `_demote_kv_sessions_under_pressure()` returns no transitions, so idle
+sessions stay HOT while capacity is sufficient.
 
-### KV Cache Manager (`vllm/v1/core/kv_cache_manager.py`)
-- **Responsibilities**: Logical-to-physical block mapping, block lifecycle accounting, and physical block allocation/reclamation.
-- **HOT → WARM Role**:
-  - `plan_request_kv_state()`: Non-mutating pass selecting completed prefix blocks while keeping tail blocks and shared blocks (`ref_cnt > 1`) HOT.
-  - `commit_request_kv_transition()`: Revalidates physical block IDs and private ownership (`ref_cnt == 1`), replaces logical HOT entries with `null_block`, and frees original physical HOT blocks back to the free pool.
+In-flight `HOT → WARM` transitions are counted once, as blocks that will be
+freed when their ACK commits:
 
-### GPU Worker & Model Runner (`vllm/v1/worker/gpu_worker.py`, `vllm/v1/worker/gpu/model_runner.py`)
-- **Responsibilities**: GPU execution loop, HOT/WARM tensor allocation, attention metadata preparation, and transition execution.
-- **HOT → WARM Role**:
-  - `gpu_worker.py`: Validates runtime configuration and dispatches transitions to `GPUModelRunner`.
-  - `model_runner.py`: Owns `hkv_hot_kv_caches`, `hkv_warm_kv_caches`, `hkv_warm_slot_table`, and `hkv_warm_migration_manager`. Preserves transition result ordering via `indexed_results`. Synchronizes CUDA stream before emitting `SUCCESS`. Rebuilds `hkv_warm_slot_table` in `prepare_attn()`. Cleans up WARM slots in `finish_requests()`.
+```text
+projected_used = used - blocks already in _pending_kv_transitions
+```
 
-### WARM Migration Manager (`vllm/v1/worker/gpu/hkv_migration.py`)
-- **Responsibilities**: Deterministic WARM slot management and transactional migration coordination.
-- **HOT → WARM Role**:
-  - `HKVWarmSlotAllocator`: Manages slot pool `[0, capacity - 1]` with a free-slot min-heap (smallest available slot allocation), bidirectional mappings, and two-phase reservation (`reserve_many`, `commit`, `rollback`).
-  - `HKVWarmMigrationManager`: Manages logical residency `(request_id, cache_group_index, logical_block_index) -> warm_slot_id`. Coordinates validation, slot reservation, kernel invocation, and error rollback (`HKVWarmCapacityError`, `HKVWarmStaleValidationError`). Note: legacy physical `hot_to_warm_maps` has been completely removed from constructor and migration flow.
+Planning stops when `projected_used / usable <= kv_cache_demotion_stop_utilization`.
+`SchedulerConfig.__post_init__` requires `0 <= stop < start <= 1`, and requires
+the start and stop values to be set together or both omitted. The gap between
+them is the hysteresis band: a step that has already crossed `start` does not
+keep demoting down to zero.
 
-### Quantization Routines (`vllm/v1/worker/gpu/attn_utils.py`)
-- **Responsibilities**: Physical WARM GPU cache allocation and INT8 multi-block quantization.
-- **HOT → WARM Role**:
-  - `initialize_hkv_warm_kv_caches()`: Allocates dedicated `torch.int8` GPU tensors with padded head dimensions for inline FP32 scale storage (`int8_per_token_head`).
-  - `quantize_hkv_blocks_to_warm()`: Gathers source HOT blocks and launches `triton_reshape_and_cache_flash_per_token_head_quant`, quantizing high-precision tensors and writing INT8 data and FP32 scales into destination WARM slots.
+Eligible sessions, in order:
 
-### Mixed HOT/WARM Attention (`vllm/v1/attention/backends/triton_attn.py`, `vllm/v1/attention/ops/triton_unified_attention.py`)
-- **Responsibilities**: Attention forward execution over heterogeneous storage tiers.
-- **HOT → WARM Role**:
-  - `triton_attn.py`: Binds `hkv_warm_kv_cache`, `hkv_warm_slot_table`, and scale views, passing them to `unified_attention()`. Gated by `HKV_DEBUG_MIXED_READ`.
-  - `triton_unified_attention.py`: Checks `hkv_warm_slot_table[req, logical_block]`. Loads WARM INT8 data via `warm_slot` for WARM lanes; loads HOT high-precision data via `block_tables` for HOT lanes. Fuses K-scale into $Q \cdot K$ score calculation and V-scale into softmax probabilities $(P \cdot v\_scale) \cdot V$.
+1. `request.resumable`
+2. `request.status` is `RequestStatus.WAITING_FOR_STREAMING_REQ`
+3. `request.kv_cache_state` is `KVBlockState.HOT`
+4. `request_id` is not already in `_pending_kv_transitions`
 
----
+Running requests are not candidates. A session already marked `WARM` is not
+selected again until a later turn sets its request state back to `HOT`.
+Finished requests are released, not demoted.
 
-## File-by-File Reference
+The sort key is `(last_activity_time, arrival_time, request_id)`, so the
+oldest activity is planned first. Each selected session is passed to
+`_plan_kv_state_transition(request, KVBlockState.WARM)`. A session with no
+eligible blocks produces no transition. After each planned session, its block
+count is added to `projected_released_blocks`, and the loop stops at the stop
+utilization.
+
+### WARM capacity backoff
+
+A `RETRYABLE_CAPACITY` ACK on a pressure `HOT → WARM` transition does not free
+HOT blocks. The scheduler clears that pending transition and backs off new
+demotions. The cooldown starts at
+`_KV_DEMOTION_CAPACITY_INITIAL_COOLDOWN_STEPS` (1) and doubles up to
+`_KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS` (16) schedule steps. While the
+cooldown is positive, `_demote_kv_sessions_under_pressure()` decrements it and
+returns `[]`. The cooldown does not disable ordinary preemption.
+
+After the cooldown, the next planning step emits one probe session and stores
+its `transition_id` in `_kv_demotion_capacity_probe_transition_id`. Further
+demotion waits until that probe is acknowledged.
+
+- `SUCCESS` on the probe clears the failure count, the cooldown, and the probe id.
+- Another `RETRYABLE_CAPACITY` doubles the cooldown again (capped at 16) and arms the next one-session probe.
+- `STALE_VALIDATION` on the probe does not increment the capacity-failure count. The probe flag stays set so the next step can plan one new session.
+
+A failed transition is dropped. A later `schedule()` may emit a new plan with a new `transition_id`.
+
+### End-to-end HOT → WARM lifecycle
+
+1. **Select.** `_demote_kv_sessions_under_pressure()` chooses eligible waiting sessions, oldest activity first, until the projected HOT utilization is at or below the stop bound (or until the single capacity probe is planned).
+2. **Plan.** `KVCacheManager.plan_request_kv_state()` is read-only. For each cache group it skips null blocks, `ref_cnt == 0`, `ref_cnt > 1`, incomplete tail blocks, and blocks whose `hierarchy_state` is already the target. Each kept block becomes a `KVCacheBlockTransition(logical_block_index, source_hot_block_id)`.
+3. **Record.** `_plan_kv_state_transition()` assigns `_next_kv_transition_id`, stores the `KVCacheStateTransition` in `_pending_kv_transitions`, and returns it. Empty plans are not recorded. The step attaches the list to `SchedulerOutput.kv_cache_state_transitions`. The first such step also calls `_request_on_demand_warm_pool()`, which only logs that the worker should allocate the pool. The scheduler does not allocate GPU memory.
+4. **Execute.** `gpu_worker._handle_kv_cache_state_transitions()` checks the command shape, then `GPUModelRunner.handle_kv_cache_state_transitions()` accepts only `HOT → WARM` in a single KV-cache group. The first such command calls `allocate_hkv_warm_pool()`, which allocates the INT8 tensors, the int32 hot-to-warm maps, the slot table (filled with `-1`), and the `HKVWarmMigrationManager`. Later calls are no-ops. The runner checks that the request is still in `req_states` and that each source block id matches the worker block table.
+5. **Quantize.** `HKVWarmMigrationManager.migrate()` reserves every new logical key with `HKVWarmSlotAllocator.reserve_many()` or reserves none. Keys are `(request_id, cache_group_index, logical_block_index)`. The allocator pops the lowest free slot from a heap. `quantize_hkv_blocks_to_warm()` then runs `triton_reshape_and_cache_flash_per_token_head_quant`, writing INT8 K/V and FP32 scales into the reserved slots. `commit()` closes the reservation and `warm_residency` records `HKVWarmResidency(warm_slot_id, temporary_shadow_hot_block_id)`. `warm_residency_revision` increments. A quantization error calls `rollback()` and releases only the slots that reservation created. If every requested key is already resident, `migrate()` returns false and does not launch a kernel.
+6. **Fence and ACK.** Results are stored in index order. If any transition enqueued new quantization, the runner synchronizes `torch.cuda.current_stream(device)` before it emits `SUCCESS`. An idempotent already-resident transition can ACK `SUCCESS` without that fence. `HKVWarmCapacityError` becomes `RETRYABLE_CAPACITY`. `HKVWarmStaleValidationError`, including a missing request, becomes `STALE_VALIDATION`. Results travel on `ModelRunnerOutput.kv_cache_transition_results`.
+7. **Commit.** `Scheduler._validate_kv_cache_transition_results()` requires the same count, order, `transition_id`, and signature as the pending commands. Signature fields are the id, request id, previous state, new state, and the `(group, logical_index, source_hot_block_id)` triples. On `SUCCESS`, `commit_request_kv_transition()` checks the group, logical index, source block id, and `ref_cnt == 1`, replaces the logical entry with `null_block`, and returns the FP16 block to `BlockPool.free_blocks()`. The request's `kv_cache_state` becomes `WARM`. On `RETRYABLE_CAPACITY` or `STALE_VALIDATION` the pending record is dropped and the previous request state stays authoritative, so the HOT copy is kept. Between the worker residency commit and this scheduler commit, the INT8 copy and the FP16 source both exist.
+8. **Resume.** A later streaming update is applied by `_update_request_as_session()` only after any pending transition for that request has been acknowledged. The method marks activity, sets `kv_cache_state` back to `HOT`, and leaves WARM residency in place. New tokens allocate HOT blocks.
+9. **Read.** `GPUModelRunner.prepare_attn()` rebuilds `hkv_warm_slot_table` when the active request ids, `warm_residency_revision`, or padded batch size change. The padded rows are filled with `-1`, then current residency is written. With `HKV_DEBUG_MIXED_READ` enabled, `triton_attn.py` passes the WARM K/V tensors, scales, and slot table into `unified_attention()`. The kernel treats `warm_slot_table[req, logical_block] >= 0` as a WARM tile and loads INT8 plus scales; other tiles load FP16 through the ordinary block table. K scales are fused into the `Q · K` scores. V scales are fused into the softmax probabilities. `USE_HKV_MIXED_READ` and `USE_TD` cannot be combined.
+10. **Release.** Finish and abort free any remaining HOT blocks in the scheduler and, on the worker, `finish_requests()` calls `release_request()`, which is a no-op for an unknown request. `GPUModelRunner.shutdown()` unbinds the layer attributes and clears the HOT caches, WARM caches, maps, slot table, and migration manager.
+
+While a transition is pending:
+
+- `_try_promote_blocked_waiting_request()` returns false, so the session stays in `WAITING_FOR_STREAMING_REQ`. Tokens that arrive in the meantime sit on `streaming_queue` and are applied after the ACK. A `None` queue entry finishes the request as `FINISHED_ABORTED`.
+- `finish_requests()` records the finish status in `_pending_finish_requests` and runs it after the ACK.
+- `_update_request_as_session()` raises if it is called directly while the transition is pending.
+- `_preempt_request()` raises if a running request still has a pending transition. Pressure demotion does not target running requests.
+
+If a waiting request cannot allocate HOT blocks, `_evict_idle_sessions_for_admission()` can abort the oldest `WAITING_FOR_STREAMING_REQ` sessions, up to `kv_cache_idle_session_eviction_batch` (default 8, `0` disables it). It waits while any `HOT → WARM` transition is in flight, and it does not preempt running requests. A session whose HOT blocks were already replaced by null placeholders can still be aborted so the worker releases its WARM slots. This is admission eviction, separate from demotion. The Bailian harness does not override the batch size.
+
+### Historical idle-time path
+
+The idle-time policy is still compiled in and is not the path used by the Bailian experiments.
+
+`_classify_idle_kv_sessions()` uses it only when `kv_cache_demotion_start_utilization` is `None` and both `kv_cache_hot_idle_threshold_seconds` (`T_hot`) and `kv_cache_cold_idle_threshold_seconds` (`T_cold`) are set. It then calls `classify_request_kv_state()`:
+
+- idle time `< T_hot` → `HOT`
+- `T_hot <=` idle time `< T_cold` → `WARM`
+- idle time `>= T_cold` → `COLD`
+
+`COLD` is clamped. A direct `HOT → COLD` classification is scheduled as `HOT → WARM`. A session already in `WARM` is not scheduled onward to `COLD`. If either the utilization pair or the idle pair is unset, and the other pair is also unset, the method returns `[]`.
+
+`build_engine_args_kwargs()` in the Bailian replay sets both idle thresholds to `None`. In `mixed` mode it passes `--demotion-start-utilization` and `--demotion-stop-utilization` through as `kv_cache_demotion_start_utilization` and `kv_cache_demotion_stop_utilization`. All-HOT and uniform-INT8 modes pass `None` for both utilization bounds, so the scheduler does not demote.
+
+`gpu_worker._handle_kv_cache_state_transitions()` still lists `(WARM, COLD)` and `(HOT, COLD)` among the structurally accepted pairs. `GPUModelRunner.handle_kv_cache_state_transitions()` then rejects every pair other than `HOT → WARM`.
+
+## Main components
+
+### Scheduler (`external/vllm/vllm/v1/core/sched/scheduler.py`)
+
+`schedule()` asks `_classify_idle_kv_sessions()` for this step's transitions. With utilization bounds set, that call is `_demote_kv_sessions_under_pressure()`. `_plan_kv_state_transition()` is the shared recorder for both the pressure path and the leftover idle-time path. `_validate_kv_cache_transition_results()` commits `SUCCESS` through `KVCacheManager.commit_request_kv_transition()`, applies the capacity backoff, and then runs a deferred finish or a queued streaming update.
+
+### KV cache manager (`external/vllm/vllm/v1/core/kv_cache_manager.py`)
+
+`plan_request_kv_state()` selects complete private blocks and does not mutate the block table. `commit_request_kv_transition()` revalidates those blocks and, for a `WARM` target, swaps in `null_block` and frees the FP16 blocks. If prefix caching is on and the block has a hash, the commit evicts that hash before the swap. The Bailian harness sets `enable_prefix_caching=False`, so replay blocks are private. The planner still refuses `ref_cnt != 1` when caching is left on.
+
+### GPU worker and model runner
+
+`external/vllm/vllm/v1/worker/gpu_worker.py` validates transition objects and, when `HKV_ENABLE_MULTI_BLOCK_WARM_MIGRATION=1` and the V2 runner is in use, forwards them to the model runner.
+
+`external/vllm/vllm/v1/worker/gpu/model_runner.py` owns `hkv_hot_kv_caches`, and, after the first demotion, `hkv_warm_kv_caches`, `hkv_hot_to_warm_maps`, `hkv_warm_slot_table`, and `hkv_warm_migration_manager`. Startup with `HKV_ENABLE_PHYSICAL_TIERS=1` calls `prepare_deferred_hkv_warm_pool()`, which validates the configuration and leaves the pool unallocated. `handle_kv_cache_state_transitions()` allocates that pool, calls `migrate()`, fences new work, and preserves result order. `prepare_attn()` fills the slot table. `finish_requests()` releases WARM slots for finished and preempted request ids.
+
+The hot-to-warm maps are still allocated and bound on attention layers (`layer._hkv_hot_to_warm_map`). `migrate()` does not pass them into `quantize_hkv_blocks_to_warm()`, so the migration path does not update them. Mixed attention reads `hkv_warm_slot_table`. The replay memory budget still counts the maps.
+
+### WARM migration (`external/vllm/vllm/v1/worker/gpu/hkv_migration.py`)
+
+`HKVWarmSlotAllocator` tracks slots `[0, capacity)` in a min-heap and in `_key_to_slot` / `_slot_to_key`. `reserve_many`, `commit`, and `rollback` are the transaction. `HKVWarmMigrationManager` stores logical residency and `temporary_shadow_hot_block_id`, which a repeat migration checks against the planned source id. The manager constructor does not take the hot-to-warm maps.
+
+### Quantization (`external/vllm/vllm/v1/worker/gpu/attn_utils.py`)
+
+`validate_hkv_physical_configuration()` collects every physical-tier violation and raises one `ValueError`. It requires the V2 runner, mixed reads, multi-block migration, the Triton backend, FP16 HOT, `TP = PP = DP = 1`, one KV-cache group, `blocks_per_kv_block == [1]`, and a positive `HKV_WARM_POOL_BLOCKS`. `initialize_hkv_warm_kv_caches()` allocates `torch.int8` tensors whose head dimension is padded by 4 bytes for the inline FP32 scale (`int8_per_token_head`). `_get_hkv_per_token_head_scale_views()` builds the K and V scale views. `quantize_hkv_blocks_to_warm()` gathers the source HOT blocks and launches the Triton per-token-head kernel. `hot_to_warm_maps` is an optional argument and defaults to `None`.
+
+### Mixed attention
+
+`external/vllm/vllm/v1/attention/backends/triton_attn.py` forwards WARM K/V, scales, and the slot table when `HKV_DEBUG_MIXED_READ` is on and both tensors exist. `external/vllm/vllm/v1/attention/ops/triton_unified_attention.py` loads a WARM tile when the slot is `>= 0` and an FP16 tile otherwise, and fuses the FP32 scales in the kernel. INT8 values are cast to the query dtype before the scale is applied.
+
+## File-by-file reference
 
 ### `external/vllm/vllm/config/scheduler.py`
 
-**Original role in vLLM**
-`SchedulerConfig` is the configuration dataclass parameterizing the runtime scheduler (token budgets, chunking, scheduling intervals).
+`SchedulerConfig` holds both policies.
 
-**Role in Hierarchical KV Cache**
-Stores and validates inactivity thresholds and enforces required runtime environment settings.
+- `kv_cache_demotion_start_utilization` and `kv_cache_demotion_stop_utilization`: pressure bounds. Both set or both omitted, with `0 <= stop < start <= 1`.
+- `kv_cache_hot_idle_threshold_seconds` and `kv_cache_cold_idle_threshold_seconds`: historical idle-time bounds. Both set or both omitted, finite, non-negative, and `T_cold > T_hot`.
+- `kv_cache_idle_session_eviction_batch`: admission-eviction cap, default 8.
 
-**Changes introduced**
-- Added configuration fields:
-  - `kv_cache_hot_idle_threshold_seconds: float | None = None`
-  - `kv_cache_cold_idle_threshold_seconds: float | None = None`
-- Validation logic in `__post_init__()`:
-  - Both thresholds must be set together or both omitted;
-  - Both must be finite, non-negative numbers;
-  - $0 \le T_{\text{hot}} < T_{\text{cold}}$ (COLD must be strictly greater than HOT);
-  - **Strict Runtime Environment Checks** (enforced when thresholds are set):
-    - `VLLM_USE_V2_MODEL_RUNNER == "1"`
-    - `HKV_ENABLE_PHYSICAL_TIERS == "1"`
-    - `HKV_ENABLE_MULTI_BLOCK_WARM_MIGRATION == "1"`
-    - `HKV_DEBUG_MIXED_READ == "1"`
-    - `HKV_WARM_POOL_BLOCKS` must be an integer greater than zero.
+When either the idle pair or the demotion pair is set, `__post_init__` requires:
 
----
+- `VLLM_USE_V2_MODEL_RUNNER=1`
+- `HKV_ENABLE_PHYSICAL_TIERS=1`
+- `HKV_ENABLE_MULTI_BLOCK_WARM_MIGRATION=1`
+- `HKV_DEBUG_MIXED_READ=1`
+- `HKV_WARM_POOL_BLOCKS` greater than zero
+
+Those environment checks fail on the first missing flag. `HKV_WARM_POOL_BLOCKS` is the on-demand maximum. The worker does not reserve the pool until the first demotion. Physical-tier allocation reports every incompatible setting together in `validate_hkv_physical_configuration()`.
 
 ### `external/vllm/vllm/engine/arg_utils.py`
 
-**Original role in vLLM**
-`EngineArgs` parses command-line arguments and configuration options, converting them into internal config objects.
+`EngineArgs` and the scheduler CLI group expose:
 
-**Role in Hierarchical KV Cache**
-Exposes CLI flags and engine arguments for inactivity thresholds and passes them to `SchedulerConfig`.
+- `--kv-cache-demotion-start-utilization`
+- `--kv-cache-demotion-stop-utilization`
+- `--kv-cache-hot-idle-threshold-seconds`
+- `--kv-cache-cold-idle-threshold-seconds`
+- `--kv-cache-idle-session-eviction-batch`
 
-**Changes introduced**
-- Added `kv_cache_hot_idle_threshold_seconds` and `kv_cache_cold_idle_threshold_seconds` to `EngineArgs`.
-- Added CLI argument parser options in the scheduler argument group:
-  - `--kv-cache-hot-idle-threshold-seconds`
-  - `--kv-cache-cold-idle-threshold-seconds`
-- Updated `create_scheduler_config()` to forward these options.
-
----
+`create_scheduler_config()` forwards them onto `SchedulerConfig`.
 
 ### `external/vllm/vllm/v1/request.py`
 
-**Original role in vLLM**
-`Request` represents a single request/session, tracking tokens, arrival time, execution status, and streaming metadata.
-
-**Role in Hierarchical KV Cache**
-Maintains per-request activity timestamps and logical KV hierarchy state.
-
-**Changes introduced**
-- Added `last_activity_time: float` (initialized to `arrival_time`).
-- Added `kv_cache_state: KVBlockState` (initialized to `KVBlockState.HOT`).
-- Added `mark_activity(activity_time: float | None = None)`.
-- Added `get_idle_time(current_time: float | None = None) -> float`:
-  $$\max(0.0, \text{current\_time} - \text{last\_activity\_time})$$
-
----
+Each request starts at `kv_cache_state = HOT` and `last_activity_time = arrival_time`. `mark_activity()` updates the timestamp. `get_idle_time()` is `max(0, now - last_activity_time)`. The pressure sort reads `last_activity_time`. `get_idle_time()` is used by the historical classifier, not by `_demote_kv_sessions_under_pressure()`.
 
 ### `external/vllm/vllm/v1/kv_cache_state.py`
 
-**Original role in vLLM**
-New module added by this project defining hierarchy data structures and classification helpers.
+Shared transition types:
 
-**Changes introduced**
-- `KVBlockState`: Enum (`HOT`, `WARM`, `COLD`).
-- `KVCacheTransitionStatus`: Enum (`SUCCESS`, `RETRYABLE_CAPACITY`, `STALE_VALIDATION`, `FATAL`).
-- `KVCacheBlockTransition`: Dataclass storing `logical_block_index` and `source_hot_block_id`.
-- `KVCacheStateTransition`: Scheduler-to-worker command with unique `transition_id`, `request_id`, state bounds, and `changed_blocks`.
-- `KVCacheTransitionResult`: Worker-to-scheduler acknowledgment with execution status and error string.
-- `normalize_transition_blocks()`: Canonicalizes block representations into tuples of `(cache_group_index, logical_block_index, source_hot_block_id)`.
-- `classify_request_kv_state(idle_seconds, hot_threshold, cold_threshold) -> KVBlockState`:
-  - $T_{\text{idle}} < T_{\text{hot}} \implies \text{HOT}$
-  - $T_{\text{hot}} \le T_{\text{idle}} < T_{\text{cold}} \implies \text{WARM}$
-  - $T_{\text{idle}} \ge T_{\text{cold}} \implies \text{COLD}$
-
----
+- `KVBlockState`: `HOT`, `WARM`, `COLD`. `COLD` has no storage tier.
+- `KVCacheTransitionStatus`: `SUCCESS`, `RETRYABLE_CAPACITY`, `STALE_VALIDATION`, `FATAL`.
+- `KVCacheBlockTransition`: `logical_block_index`, `source_hot_block_id`.
+- `KVCacheStateTransition`: scheduler-to-worker command (`transition_id`, `request_id`, `previous_state`, `new_state`, `changed_blocks`).
+- `KVCacheTransitionResult`: worker-to-scheduler ACK. `changed_blocks` on the result are flat `(group, logical_index, source_hot_block_id)` triples from `normalize_transition_blocks()`.
+- `classify_request_kv_state()`: the historical `T_hot` / `T_cold` classifier. The pressure path does not call it.
 
 ### `external/vllm/vllm/v1/core/sched/scheduler.py`
 
-**Original role in vLLM**
-Central control-plane scheduler managing queues, scheduling steps, request preemption, and worker coordination.
+Pressure and lifecycle state:
 
-**Role in Hierarchical KV Cache**
-Orchestrates idle session classification, transition creation, acknowledgment validation, and lifecycle coordination.
+- `_next_kv_transition_id`, `_pending_kv_transitions`, `_pending_finish_requests`
+- `_kv_demotion_capacity_failure_count`, `_kv_demotion_capacity_cooldown_steps_remaining`, `_kv_demotion_capacity_probe_required`, `_kv_demotion_capacity_probe_transition_id`
+- `_hkv_on_demand_warm_pool_requested`
 
-**Changes introduced**
-- Reads HOT/COLD thresholds from `SchedulerConfig`.
-- Tracks pending state with `_next_kv_transition_id`, `_pending_kv_transitions`, and `_pending_finish_requests`.
-- `_classify_idle_kv_sessions()`:
-  - Scans resumable sessions in `WAITING_FOR_STREAMING_REQ`.
-  - Skips sessions with in-flight transitions.
-  - Computes idle time and applies `classify_request_kv_state()`.
-  - **Cold tier clamp**: Direct `HOT -> COLD` classifications are clamped to `HOT -> WARM`; `WARM -> COLD` transitions are not scheduled.
-  - Queries `KVCacheManager.plan_request_kv_state()` and builds `KVCacheStateTransition` objects.
-- `_validate_kv_cache_transition_results()`:
-  - Validates returned results against pending transition signatures.
-  - On `SUCCESS`: calls `KVCacheManager.commit_request_kv_transition()`, updates `request.kv_cache_state`, and clears pending records.
-  - On `RETRYABLE_CAPACITY` / `STALE_VALIDATION`: clears pending state without committing, allowing future retry.
-- **In-Flight Lifecycle Handling**:
-  - `_try_promote_blocked_waiting_request()`: Returns `False` when `request_id in self._pending_kv_transitions`, preventing race conditions with streaming input arriving during migration.
-  - `finish_requests()`: Defers client finish/abort arriving during pending transitions via `_pending_finish_requests`, executing cleanup only after worker ACK.
+Methods:
 
----
+- `_classify_idle_kv_sessions()`: dispatches to the pressure method when the start utilization is set; otherwise runs the idle-time classifier or returns `[]`.
+- `_demote_kv_sessions_under_pressure()`: utilization gate, pending-release projection, oldest-activity selection, stop bound, and the one-session probe.
+- `_request_on_demand_warm_pool()`: one log line the first time a demotion is planned.
+- `_plan_kv_state_transition()`: calls `plan_request_kv_state()` and records the pending command.
+- `_validate_kv_cache_transition_results()`: signature check, commit or drop, capacity backoff, deferred finish, queued streaming update.
+- `_update_request_as_session()`: refuses a resume while a transition is pending; on a real resume, sets `kv_cache_state` back to `HOT` without moving WARM blocks.
+- `_try_promote_blocked_waiting_request()`: returns false while the request is in `_pending_kv_transitions`.
+- `finish_requests()`: defers a finish or abort that arrives during a pending transition.
+- `_preempt_request()`: raises while a transition is pending.
+- `_evict_idle_sessions_for_admission()`: aborts oldest idle sessions when a waiting request cannot get HOT blocks.
 
 ### `external/vllm/vllm/v1/core/kv_cache_manager.py`
 
-**Original role in vLLM**
-Manages block allocation, freeing, prefix caching, and logical-to-physical block tables.
-
-**Role in Hierarchical KV Cache**
-Plans eligible blocks for migration and commits physical HOT block reclamation upon worker success.
-
-**Changes introduced**
-- `plan_request_kv_state()`:
-  - Non-mutating planning pass returning `KVCacheBlockTransition` entries.
-  - Skips null blocks, shared blocks (`ref_cnt > 1`), and incomplete tail blocks (`num_computed_tokens // block_size`).
-- `commit_request_kv_transition()`:
-  - Revalidates cache group, logical index, matching `source_hot_block_id`, and private ownership (`ref_cnt == 1`).
-  - Replaces logical HOT block table entry with `null_block`.
-  - Returns physical HOT blocks to `BlockPool.free_blocks()` for immediate reuse.
-
----
+`plan_request_kv_state()` and `commit_request_kv_transition()` implement the block rules above. `apply_request_kv_state()` plans and then writes `hierarchy_state` on the existing HOT blocks. The worker migration path uses plan plus commit, and the commit replaces demoted slots with `null_block` instead of leaving a WARM-tagged HOT block in the pool.
 
 ### `external/vllm/vllm/v1/core/single_type_kv_cache_manager.py`
 
-**Original role in vLLM**
-Abstract base class for single-type KV-cache managers handling prefix hashing and block allocation.
-
-**Changes introduced**
-- Removed legacy window-based static demotion heuristics (`HKV_HOT_WINDOW_BLOCKS`, `HKV_WARM_WINDOW_BLOCKS`) in favor of the time-aware, scheduler-driven architecture.
-
----
+This manager does not read `HKV_HOT_WINDOW_BLOCKS` or `HKV_WARM_WINDOW_BLOCKS`. Window demotion is not part of the current scheduler.
 
 ### `external/vllm/vllm/v1/core/block_pool.py`
 
-**Original role in vLLM**
-Manages physical block allocations, reference counts, and the free-block pool.
-
-**Role in Hierarchical KV Cache**
-Ensures safe handling of `null_block` placeholders introduced during HOT block reclamation.
-
-**Changes introduced**
-- In `free_blocks()`: immediately skips `null_block` placeholders (`if block.is_null: continue`).
-- Prevents invalid ref-count decrements or re-insertion of shared null blocks into free queues during request teardown.
-
----
+`free_blocks()` skips `block.is_null`, so the placeholder written by a WARM commit is not decremented or pushed onto the free queue. Reused physical blocks go through `KVCacheBlock.reset_hierarchy_state()`, which sets `hierarchy_state` back to `HOT`.
 
 ### `external/vllm/vllm/v1/core/kv_cache_utils.py`
 
-**Original role in vLLM**
-Provides KV-cache utility structures and metadata.
+`KVCacheBlock.hierarchy_state` starts at `HOT`. `reset_hierarchy_state()` restores `HOT` when a physical block is reused.
 
-**Changes introduced**
-- Imports shared `KVBlockState` enum from `vllm.v1.kv_cache_state`.
-- `KVCacheBlock.hierarchy_state` initialized to `KVBlockState.HOT`.
-- `KVCacheBlock.reset_hierarchy_state()` resets reused physical blocks to `HOT` to prevent stale metadata carryover.
+### `external/vllm/vllm/v1/core/sched/output.py` and `external/vllm/vllm/v1/outputs.py`
 
----
-
-### `external/vllm/vllm/v1/core/sched/output.py` & `external/vllm/vllm/v1/outputs.py`
-
-**Original role in vLLM**
-Control-plane transport structures for scheduler outputs and worker outputs.
-
-**Changes introduced**
-- `SchedulerOutput`: Added `kv_cache_state_transitions: list[KVCacheStateTransition]`.
-- `ModelRunnerOutput`: Added `kv_cache_transition_results: list[KVCacheTransitionResult]`.
-
----
+`SchedulerOutput.kv_cache_state_transitions` carries the planned commands. `ModelRunnerOutput.kv_cache_transition_results` carries the worker ACKs.
 
 ### `external/vllm/vllm/v1/worker/gpu_worker.py`
 
-**Original role in vLLM**
-GPU worker wrapper receiving `SchedulerOutput` and driving the model runner.
-
-**Changes introduced**
-- `_handle_kv_cache_state_transitions()`:
-  - Validates requested transitions.
-  - Checks feature flag `is_hkv_multi_block_warm_migration_enabled`.
-  - Forwards transitions to `GPUModelRunner.handle_kv_cache_state_transitions()`.
-
----
+`_handle_kv_cache_state_transitions()` checks non-negative block indexes and source ids. The accepted state pairs at this layer are `HOT → WARM`, `WARM → COLD`, and `HOT → COLD`. With multi-block migration enabled, the method forwards the list to the V2 model runner, which executes only `HOT → WARM`.
 
 ### `external/vllm/vllm/v1/worker/gpu/model_runner.py`
 
-**Original role in vLLM**
-Coordinates GPU forward execution, KV-cache allocation, and model runner output generation.
-
-**Role in Hierarchical KV Cache**
-Allocates HOT/WARM GPU cache tensors, coordinates migration, preserves result ordering, fences CUDA streams, and builds attention metadata.
-
-**Changes introduced**
-- Owns `hkv_hot_kv_caches`, `hkv_warm_kv_caches`, `hkv_warm_slot_table`, and `hkv_warm_migration_manager`.
-- `handle_kv_cache_state_transitions()`:
-  - Preserves exact transition result ordering via `indexed_results`.
-  - Calls `HKVWarmMigrationManager.migrate()`.
-  - Synchronizes current CUDA stream (`torch.cuda.current_stream(device).synchronize()`) before emitting `SUCCESS` when quantization work is enqueued.
-- `prepare_attn()`: Translates logical WARM residency into `hkv_warm_slot_table` for mixed attention forward passes.
-- `finish_requests()`: Calls `hkv_warm_migration_manager.release_request(req_id)` to release WARM slots upon request completion or preemption.
-
----
+See the component section. `handle_kv_cache_state_transitions()` is limited to one rank (`TP = PP = DP = 1`), one KV-cache group, and `blocks_per_kv_block == [1]`.
 
 ### `external/vllm/vllm/v1/worker/gpu/hkv_migration.py`
 
-**Role in Hierarchical KV Cache**
-Project-specific module managing logical WARM residency and deterministic slot allocation.
-
-**Key Components**
-- `HKVWarmLogicalKey`: `tuple[str, int, int]` representing `(request_id, cache_group_index, logical_block_index)`.
-- `HKVWarmSlotAllocator`:
-  - Free slots tracked in a `heapq` for deterministic, smallest-slot allocation.
-  - Bidirectional lookup (`_key_to_slot`, `_slot_to_key`).
-  - Two-phase transactional reservation (`reserve_many`, `commit`, `rollback`).
-- `HKVWarmMigrationManager`:
-  - Owns allocator, cache references, `warm_residency`, and `warm_residency_revision`.
-  - Removed legacy `hot_to_warm_maps` from constructor and migration flow.
-  - `migrate()`: Validates current block table, checks existing residency, reserves WARM slots, invokes `quantize_hkv_blocks_to_warm()`, commits reservation, and updates residency.
-  - `release_request()`: Releases all WARM slots for a request and bumps revision.
-
----
+See the component section. `release_request()` drops every residency entry for that request id and returns the slots to the heap.
 
 ### `external/vllm/vllm/v1/worker/gpu/attn_utils.py`
 
-**Role in Hierarchical KV Cache**
-Handles physical WARM cache tensor creation and Triton multi-block quantization kernel dispatch.
+See the component section. `allocate_hkv_warm_pool()` is the on-demand allocator used by the model runner. `prepare_deferred_hkv_warm_pool()` is the startup check.
 
-**Key Functions**
-- `initialize_hkv_warm_kv_caches()`: Allocates `torch.int8` tensors with padded head dimensions for inline FP32 scale storage.
-- `_get_hkv_per_token_head_scale_views()`: Creates strided FP32 scale tensor views over padded cache storage.
-- `quantize_hkv_blocks_to_warm()`: Multi-block quantization function invoking `triton_reshape_and_cache_flash_per_token_head_quant`. Note: `hot_to_warm_maps` is optional (`None` by default) for legacy/debug callers.
+### `external/vllm/vllm/v1/attention/backends/triton_attn.py` and `external/vllm/vllm/v1/attention/ops/triton_unified_attention.py`
 
----
+See the mixed-attention section. The kernel's `USE_HKV_MIXED_READ` path is gated from `HKV_DEBUG_MIXED_READ` in the Triton backend.
 
-### `external/vllm/vllm/v1/attention/backends/triton_attn.py` & `external/vllm/vllm/v1/attention/ops/triton_unified_attention.py`
+## Bailian replay
 
-**Role in Hierarchical KV Cache**
-Performs single-pass mixed-precision attention reading from both HOT FP16 and WARM INT8 tiers.
+`experiments/scripts/run_qwen_bailian_replay.py` is the harness for the pressure policy. `apply_hkv_environment()` runs before the engine starts. For `kv_mode=mixed` it sets:
 
-**Key Mechanics**
-- `triton_attn.py`: Passes `hkv_warm_k`, `hkv_warm_v`, `hkv_warm_slot_table`, and scale views into `unified_attention()`. Gated by `HKV_DEBUG_MIXED_READ`.
-- `triton_unified_attention.py`:
-  - Derives logical block index: `seq_offset // BLOCK_SIZE`.
-  - Reads `warm_slot = hkv_warm_slot_table[req, logical_block]`.
-  - Disjoint loads: WARM lanes load from INT8 WARM tensors; HOT lanes load from high-precision HOT cache via standard block tables.
-  - Fused dequantization: K-scale applied directly in $Q \cdot K$ score scaling; V-scale applied directly to softmax probabilities $(P \cdot v\_scale) \cdot V$.
-  - Compile-time assertion preventing mixed reads with tensor descriptors (`USE_TD`).
+| Variable | Mixed value |
+| :--- | :--- |
+| `VLLM_USE_V2_MODEL_RUNNER` | `1` |
+| `VLLM_DISABLE_REQUEST_ID_RANDOMIZATION` | `1` |
+| `HKV_ENABLE_PHYSICAL_TIERS` | `1` |
+| `HKV_ENABLE_MULTI_BLOCK_WARM_MIGRATION` | `1` |
+| `HKV_DEBUG_MIXED_READ` | `1` |
+| `HKV_WARM_POOL_BLOCKS` | `--warm-pool-blocks` (required, positive) |
+| `HKV_WARM_DTYPE` | `--warm-dtype` (`int8` by default, or `int4`) |
+| `HKV_DEBUG_DEMOTE_ONE_BLOCK` | `0` |
+| `HKV_DEBUG_RESUME_PROGRESS` | `0` |
+| `HKV_UNIFORM_INT8_BASELINE` | `0` |
+| `HKV_TOTAL_KV_BUDGET_BYTES` | set to `--total-kv-budget-bytes` when that flag is present; otherwise removed |
 
----
+`build_engine_args_kwargs()` passes `kv_cache_hot_idle_threshold_seconds=None` and `kv_cache_cold_idle_threshold_seconds=None`. In mixed mode the demotion bounds are the CLI values `--demotion-start-utilization` and `--demotion-stop-utilization`, which must satisfy `0 <= stop < start <= 1`. Other engine settings fixed by the harness are `dtype=float16`, `attention_backend=TRITON_ATTN`, `enforce_eager=True`, `block_size=16`, and `enable_prefix_caching=False`.
 
-## Experiments, Trace Parsing & Replay Tools
+All-HOT and uniform-INT8 runs set the physical-tier, migration, and mixed-read flags to `0`, set `HKV_WARM_POOL_BLOCKS` to `0`, and pass `None` for both utilization bounds. Uniform INT8 sets `HKV_UNIFORM_INT8_BASELINE=1` and `kv_cache_dtype=int8_per_token_head`. That mode is a single quantized cache, not the HOT/WARM hierarchy.
 
-The repository contains tools for validating time-aware hierarchical KV caching on real-world conversational workloads.
+`experiments/scripts/qwen_bailian_trace.py` parses the trace into `BailianRecord` and `ReplayTurn` and rebuilds token ids from recorded block hashes. It does not configure the cache tiers.
 
-### `experiments/scripts/qwen_bailian_trace.py`
-- **Purpose**: Parser and preprocessor for anonymized Qwen-Bailian multi-turn conversational traces.
-- **Features**:
-  - Preserves session structure, timestamps, turn numbers, input/output token lengths, and prefix block hashes.
-  - Deterministically reconstructs token IDs from block hashes without exposing or requiring original conversation text.
-  - Zero external vLLM/GPU dependencies, allowing rapid unit testing on CPU.
-- **Key Data Structures**:
-  - `BailianRecord`: Represents a single raw trace record.
-  - `ReplayTurn`: Structured turn descriptor containing session ID, root chat ID, turn index, scheduled send timestamp, and delta token IDs.
+`experiments/results/qwen_bailian_replay/qwen_traceA_v0_all_hot.json` and `qwen_traceA_v0_mixed.json` are an older result schema. They do not record demotion utilizations, so they are not a record of this pressure policy.
 
-### `experiments/scripts/run_qwen_bailian_replay.py`
-- **Purpose**: Multi-session conversational replay runner with time-aware HKV simulation and validation.
-- **Features**:
-  - Evaluates All-HOT FP16 baseline vs. Time-Aware Hierarchical HOT/WARM KV Cache.
-  - Validates exact output token agreement between hierarchical KV cache and all-HOT baseline.
-  - Tracks peak WARM blocks, demoted sessions, and verifies zero allocator leaks upon completion.
-  - `HKVReplayWorkerExtension`: Inspects worker-side WARM residency and allocator consistency.
+Notebooks under `experiments/notebooks/` (`00_original_vllm_performance_baseline.ipynb`, `01_inspect_qwen_kv_cache.ipynb`, `02_longbench_qasper_baseline.ipynb`, `03_math500_fp16_int8_analysis.ipynb`, `bailian_capacity_sessions.ipynb`, `final_evaluation.ipynb`) are analysis aids. The scheduler behavior above is defined by the Python listed in this document.
 
-### Evaluation Results & Baseline Notebooks
-- `experiments/results/qwen_bailian_replay/`:
-  - `qwen_traceA_v0_all_hot.json`: Baseline execution record with all sessions remaining in HOT tier.
-  - `qwen_traceA_v0_mixed.json`: Mixed HOT/WARM execution record demonstrating successful demotions and exact output match.
-- `experiments/notebooks/`:
-  - `00_original_vllm_performance_baseline.ipynb`: Baseline throughput and latency benchmarks.
-  - `01_inspect_qwen_kv_cache.ipynb`: KV cache inspection and block allocation experiments.
-  - `02_longbench_qasper_baseline.ipynb`: LongBench/Qasper long-context accuracy evaluation.
-  - `03_math500_fp16_int8_analysis.ipynb`: MATH-500 FP16 vs INT8 quantization accuracy analysis.
+## Tests
 
----
+- `external/vllm/tests/v1/streaming_input/test_scheduler_streaming.py` covers the start bound, the stop bound, oldest-activity order, tie-breaking, pending-release projection, skipping sessions that are already `WARM` or in flight, capacity cooldown, and the idle-time branch that remains when the utilization bounds are unset (`test_unset_pressure_thresholds_preserve_time_based_demotion`).
+- `external/vllm/tests/v1/worker/test_gpu_worker_kv_state.py` covers worker ACKs, a new `transition_id` after a dropped failure, and a second demotion that migrates only new HOT blocks.
+- `external/vllm/tests/v1/core/test_kv_cache_hierarchy.py`, `external/vllm/tests/v1/worker/test_hkv_migration.py`, `external/vllm/tests/v1/test_kv_cache_state.py`, and `external/vllm/tests/test_config.py` cover planning, the slot allocator, transition types, and the utilization and environment checks.
+- `experiments/tests/test_run_qwen_bailian_replay.py` checks that mixed engine kwargs carry the demotion bounds and that the idle thresholds stay `None`.
 
-## Verification, Testing & Correctness Milestone
+## Limitations
 
-The implementation has achieved a verified end-to-end correctness milestone across unit, integration, and trace replay test suites:
-
-### Test Suites
-- **Scheduler & Streaming Test Suite** (`external/vllm/tests/v1/streaming_input/test_scheduler_streaming.py`):
-  - Validates idle session classification, streaming chunk scheduling, queue promotion, and lifecycle guards.
-- **Worker KV State Test Suite** (`external/vllm/tests/v1/worker/test_gpu_worker_kv_state.py`):
-  - Validates worker-side transition handling, ordered results, CUDA stream synchronization, in-flight finish/abort deferrals, and mixed attention execution.
-- **Trace & Replay Test Suite** (`experiments/tests/test_qwen_bailian_trace.py`, `experiments/tests/test_run_qwen_bailian_replay.py`):
-  - Validates trace parsing, session grouping, replay plan generation, and replay worker extensions.
-- **Core Hierarchy & Configuration Test Suites** (`external/vllm/tests/v1/core/test_kv_cache_hierarchy.py`, `external/vllm/tests/v1/worker/test_hkv_migration.py`, `external/vllm/tests/v1/test_kv_cache_state.py`, `external/vllm/tests/test_config.py`):
-  - Validates threshold configuration constraints, required environment variables, WARM slot allocator invariants, transactional rollback, and block pool null placeholder handling.
-
-### Correctness Milestone Summary
-- **Conversational Replay**:
-  - Replayed 9 real-world sessions across 25 conversational turns.
-  - Observed a peak of 73 WARM blocks across 6 demoted sessions.
-  - Verified allocator consistency with zero leaks and clean post-run teardown.
-  - Achieved exact output token agreement between hierarchical KV cache and the all-HOT baseline.
-
-> [!IMPORTANT]
-> **Correctness Milestone vs. Performance Claims**: The replay run proves architectural and numerical correctness. Memory capacity savings under concurrency limits, TTFT impact, migration latency overhead, and kernel execution efficiency remain to be evaluated at scale.
-
----
-
-## Known Limitations & Deferred Capabilities
-
-1. **Physical COLD Tier Deferred**:
-   CPU offloading, host memory pooling, asynchronous prefetching, and CPU-to-GPU restoration paths are intentionally deferred. Logical classification recognizes COLD, but the scheduler clamps direct $\text{HOT} \rightarrow \text{COLD}$ to $\text{HOT} \rightarrow \text{WARM}$ and maintains WARM sessions in WARM.
-2. **Conservative Shared Prefix Handling**:
-   Shared prefix-cache blocks with `ref_cnt > 1` remain HOT and are excluded from demotion to prevent invalidating concurrent sessions.
-3. **Tail Block Retention**:
-   Incomplete tail blocks (`num_computed_tokens % block_size != 0`) remain HOT and are not demoted until filled.
-4. **Parallelism Constraints**:
-   Current implementation supports single-worker execution (`TP=1`, `PP=1`, `DP=1`).
-5. **Cache Layout Constraints**:
-   Physical migration currently requires a single KV-cache group and `blocks_per_kv_block == 1`.
-6. **Synchronous Stream Execution**:
-   Migration executes on the current CUDA stream and synchronizes before emitting a `SUCCESS` result (no asynchronous compute/migration overlap).
-7. **Triton Attention Tensor Descriptors (`USE_TD`)**:
-   Mixed HKV reads are incompatible with the experimental Triton tensor-descriptor KV load path in the current kernel implementation.
+1. No CPU COLD tier. The enum, the idle-time classifier, and the worker wrapper's COLD pairs do not allocate or restore host memory.
+2. The idle-time scheduler branch remains for callers that set `T_hot` and `T_cold` and leave the utilization bounds unset. The Bailian mixed runs do not take that branch.
+3. Shared blocks (`ref_cnt > 1`) and incomplete tail blocks stay HOT.
+4. One worker only: `TP = PP = DP = 1`, one KV-cache group, `blocks_per_kv_block == 1`, Triton attention, FP16 HOT, V2 model runner.
+5. The WARM pool is a fixed on-demand allocation of `HKV_WARM_POOL_BLOCKS`. It is not resized after the first demotion.
+6. New quantization runs on the current CUDA stream and is synchronized before `SUCCESS`. There is no overlap of migration with the next compute step.
+7. Mixed reads reject the Triton tensor-descriptor KV load path (`USE_TD`).
+8. `hkv_hot_to_warm_maps` are allocated and included in the replay's persistent-byte accounting. The migration manager and the mixed kernel use the logical slot table.

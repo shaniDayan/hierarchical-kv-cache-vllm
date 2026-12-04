@@ -96,6 +96,7 @@ class SessionQuality:
     warm_logical_blocks_observed: int
     exclusion_reason: str | None = None
     generated_token_ids: list[int] = field(default_factory=list)
+    timed_out: bool = False
 
 
 def sha256_file(path: Path) -> str:
@@ -511,12 +512,43 @@ def score_generated_text(text: str, gold_value: int) -> tuple[int, bool, bool]:
     return extracted, parse_failure, exact_match
 
 
+def _exact_match_stats(
+    sessions: Sequence[SessionQuality],
+) -> tuple[int, int, float | None]:
+    """Return ``(n, n_exact_match, rate)`` for one completed-session subset."""
+    count = len(sessions)
+    n_exact = sum(1 for session in sessions if session.exact_match)
+    rate = n_exact / count if count else None
+    return count, n_exact, rate
+
+
 def quality_summary(
     sessions: Sequence[SessionQuality],
     *,
     kv_mode: str,
 ) -> dict[str, Any]:
-    completed = list(sessions)
+    """Summarize exact-match accuracy for completed (non-timed-out) sessions.
+
+    Three rates are stored in addition to the historical eligibility counts.
+    Timed-out sessions are omitted from all three:
+
+    - ``all_sessions_accuracy``: exact match over every completed session,
+      regardless of where its blocks lived.
+    - ``warm_at_resume_accuracy``: exact match over sessions with
+      ``pre_resume_warm_confirmed``.
+    - ``mixed_read_accuracy``: exact match over sessions with
+      ``mixed_read_steps > 0``.
+
+    In mixed mode ``accuracy_exact_match`` is ``warm_at_resume_accuracy``,
+    so existing readers of that field still receive the pure-WARM score.
+    In every other mode it stays the exact-match rate over all completed
+    sessions, the same value as ``all_sessions_accuracy``. ``n_eligible``
+    and the top-level ``n_exact_match`` still describe the historical
+    eligibility filter (mixed mode also requires a resumed mixed-read
+    step) and are not the denominators of these three rates.
+    """
+    timed_out = [session for session in sessions if session.timed_out]
+    completed = [session for session in sessions if not session.timed_out]
     if kv_mode == "mixed":
         eligible = [
             session for session in completed if session.exclusion_reason is None
@@ -531,9 +563,27 @@ def quality_summary(
         if session.pre_resume_warm_confirmed and session.attention_had_warm_slots
     )
     n_eligible = len(eligible)
+    n_completed, n_all_exact, all_sessions_accuracy = _exact_match_stats(
+        completed
+    )
+    n_warm, n_warm_exact, warm_at_resume_accuracy = _exact_match_stats(
+        [
+            session
+            for session in completed
+            if session.pre_resume_warm_confirmed
+        ]
+    )
+    n_mixed_read, n_mixed_exact, mixed_read_accuracy = _exact_match_stats(
+        [session for session in completed if session.mixed_read_steps > 0]
+    )
+    if kv_mode == "mixed":
+        accuracy_exact_match = warm_at_resume_accuracy
+    else:
+        accuracy_exact_match = all_sessions_accuracy
     return {
-        "n_selected": len(completed),
+        "n_selected": len(sessions),
         "n_completed": len(completed),
+        "n_timed_out": len(timed_out),
         "n_eligible": n_eligible,
         "n_excluded": len(completed) - n_eligible,
         "n_confirmed_warm_or_mixed_read": confirmed,
@@ -542,9 +592,24 @@ def quality_summary(
         ),
         "n_parse_failures": parse_failures,
         "n_exact_match": exact,
-        "accuracy_exact_match": (
-            exact / n_eligible if n_eligible else None
-        ),
+        "accuracy_exact_match": accuracy_exact_match,
+        "all_sessions_accuracy": all_sessions_accuracy,
+        "warm_at_resume_accuracy": warm_at_resume_accuracy,
+        "mixed_read_accuracy": mixed_read_accuracy,
+        "accuracy_counts": {
+            "all_sessions": {
+                "n_completed": n_completed,
+                "n_exact_match": n_all_exact,
+            },
+            "warm_at_resume": {
+                "n_warm": n_warm,
+                "n_exact_match": n_warm_exact,
+            },
+            "mixed_read": {
+                "n_mixed_read": n_mixed_read,
+                "n_exact_match": n_mixed_exact,
+            },
+        },
         "excluded_sessions": [
             {
                 "session_id": session.session_id,
@@ -553,6 +618,13 @@ def quality_summary(
             }
             for session in completed
             if session.exclusion_reason is not None
+        ],
+        "timed_out_sessions": [
+            {
+                "session_id": session.session_id,
+                "question_index": session.question_index,
+            }
+            for session in timed_out
         ],
     }
 
@@ -569,7 +641,7 @@ def pair_quality(
         if other is None:
             missing.append(session.session_id)
             continue
-        if other.exclusion_reason is not None:
+        if session.timed_out or other.timed_out or other.exclusion_reason is not None:
             continue
         paired.append((session, other))
 

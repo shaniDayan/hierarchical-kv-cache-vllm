@@ -1264,3 +1264,47 @@ class TestStreamingScheduler(unittest.TestCase):
         assert 11 not in session.prompt_token_ids
         assert session._output_token_ids == []
         assert session.max_tokens == 16
+
+    def test_update_request_as_session_discards_async_placeholder(self):
+        """A continuation must not apply an in-flight async decode token.
+
+        EOS can stop a turn while the next decode step is already scheduled.
+        If the following user chunk is applied before that output returns,
+        the placeholder has to be rewound and the late frame discarded.
+        """
+        scheduler = create_scheduler()
+        session = DummyRequest(
+            request_id="session",
+            prompt_token_ids=[1, 2, 3],
+        )
+        session.append_output_token_ids([10, 11])
+        # 3 prompt + 2 sampled outputs + 1 scheduled-but-not-sampled token.
+        session.num_computed_tokens = 6
+        session.num_output_placeholders = 1
+        session.spec_token_ids = [99]
+
+        scheduler._update_request_as_session(
+            session,
+            StreamingUpdate.from_request(
+                DummyRequest(request_id="session", prompt_token_ids=[4, 5])
+            ),
+        )
+
+        assert session._all_token_ids == [1, 2, 3, 10, 11, 4, 5]
+        assert session.prompt_token_ids == [1, 2, 3, 10, 11, 4, 5]
+        assert session.num_computed_tokens == 5
+        assert session.num_output_placeholders == 0
+        assert session.async_tokens_to_discard == 1
+        assert session.spec_token_ids == []
+
+        from vllm.v1.core.sched.async_scheduler import AsyncScheduler
+
+        async_scheduler = AsyncScheduler.__new__(AsyncScheduler)
+        new_token_ids, stopped = async_scheduler._update_request_with_output(
+            session, [77]
+        )
+        assert new_token_ids == []
+        assert stopped is False
+        assert session.async_tokens_to_discard == 0
+        assert 77 not in session._all_token_ids
+        assert session.num_output_placeholders == 0

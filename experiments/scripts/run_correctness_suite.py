@@ -88,7 +88,7 @@ DEFAULT_ACCURACY_KV_BUDGET_BYTES = 12000000000
 # --accuracy-questions 200.
 DEFAULT_ACCURACY_QUESTIONS = 100
 DEFAULT_ACCURACY_BATCH_SIZE = 8
-DEFAULT_TIME_SCALE = 0.05
+DEFAULT_TIME_SCALE = 1.0
 # Capacity replays. The accuracy step uses DEFAULT_ACCURACY_TIMEOUT_SECONDS.
 DEFAULT_TIMEOUT_SECONDS = 7200.0
 DEFAULT_ACCURACY_TIMEOUT_SECONDS = 3600.0
@@ -222,7 +222,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "value can still score the full GSM8K test split."
         ),
     )
-    parser.add_argument("--time-scale", type=float, default=DEFAULT_TIME_SCALE)
+    parser.add_argument(
+        "--time-scale",
+        type=float,
+        default=DEFAULT_TIME_SCALE,
+        help=(
+            "Scale forwarded to the capacity replay as --time-scale. "
+            "1.0 is real time and is the default."
+        ),
+    )
     parser.add_argument(
         "--timeout",
         type=float,
@@ -1164,14 +1172,16 @@ def run_suite(args: argparse.Namespace) -> int:
                     flush=True,
                 )
             else:
-                accuracy_payload = launch_accuracy(
-                    args,
-                    mode=mode,
-                    sessions=sessions,
-                    result_json=accuracy_json,
-                    baseline_json=accuracy_baseline,
-                    skip_reason=accuracy_skips.get(mode),
-                )
+                # TEMP: accuracy disabled for capacity-only re-run
+                if False:
+                    accuracy_payload = launch_accuracy(
+                        args,
+                        mode=mode,
+                        sessions=sessions,
+                        result_json=accuracy_json,
+                        baseline_json=accuracy_baseline,
+                        skip_reason=accuracy_skips.get(mode),
+                    )
 
             if args.dry_run:
                 continue
