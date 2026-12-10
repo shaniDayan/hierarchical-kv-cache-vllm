@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import contextlib
 from copy import copy
 from functools import partial
 from types import SimpleNamespace
@@ -70,6 +71,35 @@ def make_worker(use_v2_model_runner: bool, events: list[object]) -> Worker:
     return worker
 
 
+class _NoGpuBlockRead:
+    def __getitem__(self, _index):
+        raise AssertionError(
+            "demotion must validate block ids from the pinned host mirror"
+        )
+
+
+def install_fake_demote_cuda(monkeypatch, synchronize=None):
+    """Replace CUDA stream/event construction so demotion tests stay on CPU."""
+    stream = SimpleNamespace(wait_stream=MagicMock())
+    event = SimpleNamespace(
+        record=MagicMock(),
+        synchronize=synchronize if synchronize is not None else MagicMock(),
+    )
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda, "current_stream", lambda _dev=None: SimpleNamespace()
+    )
+    monkeypatch.setattr(torch.cuda, "Stream", lambda device=None: stream)
+    monkeypatch.setattr(torch.cuda, "Event", lambda *args, **kwargs: event)
+
+    @contextlib.contextmanager
+    def fake_stream(_stream):
+        yield
+
+    monkeypatch.setattr(torch.cuda, "stream", fake_stream)
+    return stream, event
+
+
 def make_mock_model_runner(
     migration_manager: object = None,
     block_tables_data: list[list[int]] | None = None,
@@ -78,13 +108,21 @@ def make_mock_model_runner(
     if block_tables_data is None:
         block_tables_data = [[0, 1, 7, 3, 4, 11]]
     num_blocks = len(block_tables_data[0])
+
+    def host_block_table(_req_index: int) -> tuple[tuple[int, ...], ...]:
+        return tuple(tuple(row) for row in block_tables_data)
+
     return SimpleNamespace(
         hkv_warm_migration_manager=migration_manager,
+        hkv_demote_stream=None,
+        hkv_demote_event=None,
+        _hkv_demote_event_pending=False,
+        _hkv_demote_deferred=None,
+        _hkv_demote_outstanding_req_ids=set(),
         block_tables=SimpleNamespace(
             blocks_per_kv_block=[1],
-            block_tables=[
-                SimpleNamespace(gpu=torch.tensor(block_tables_data))
-            ],
+            block_tables=[SimpleNamespace(gpu=_NoGpuBlockRead())],
+            host_block_table=host_block_table,
             num_blocks=SimpleNamespace(np=torch.tensor([[num_blocks]])),
         ),
         req_states=SimpleNamespace(
@@ -528,10 +566,7 @@ def test_shutdown_without_hkv_state_preserves_normal_cleanup(monkeypatch):
 # ==============================================================================
 
 def test_cuda_stream_synchronize_called_exactly_once_for_new_work(monkeypatch):
-    sync_mock = MagicMock()
-    mock_stream = SimpleNamespace(synchronize=sync_mock)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda _dev: mock_stream)
+    demote_stream, event = install_fake_demote_cuda(monkeypatch)
 
     migration_manager = SimpleNamespace(migrate=MagicMock(return_value=True))
     target = make_mock_model_runner(
@@ -541,21 +576,28 @@ def test_cuda_stream_synchronize_called_exactly_once_for_new_work(monkeypatch):
     t1 = make_transition(transition_id=0, request_id="request-a")
     t2 = make_transition(transition_id=1, request_id="request-b")
 
-    results = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1, t2])
+    launched = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1, t2])
 
-    assert sync_mock.call_count == 1
+    assert launched == []
+    assert target._pending_kv_transition_results == []
+    event.record.assert_called_once_with(demote_stream)
+    event.synchronize.assert_not_called()
+    demote_stream.wait_stream.assert_called_once()
+    assert target._hkv_demote_outstanding_req_ids == {"request-a", "request-b"}
+
+    results = GPUModelRunner._take_kv_transition_results(target)
+
+    event.synchronize.assert_called_once()
     assert len(results) == 2
     assert results[0].status is KVCacheTransitionStatus.SUCCESS
     assert results[0].transition_id == 0
     assert results[1].status is KVCacheTransitionStatus.SUCCESS
     assert results[1].transition_id == 1
+    assert target._hkv_demote_outstanding_req_ids == set()
 
 
 def test_cuda_stream_synchronize_not_called_for_idempotent_repeat(monkeypatch):
-    sync_mock = MagicMock()
-    mock_stream = SimpleNamespace(synchronize=sync_mock)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda _dev: mock_stream)
+    _demote_stream, event = install_fake_demote_cuda(monkeypatch)
 
     migration_manager = SimpleNamespace(migrate=MagicMock(return_value=False))
     target = make_mock_model_runner(
@@ -565,17 +607,15 @@ def test_cuda_stream_synchronize_not_called_for_idempotent_repeat(monkeypatch):
     t1 = make_transition(transition_id=5, request_id="request-a")
     results = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1])
 
-    sync_mock.assert_not_called()
+    event.record.assert_not_called()
+    event.synchronize.assert_not_called()
     assert len(results) == 1
     assert results[0].status is KVCacheTransitionStatus.SUCCESS
     assert results[0].transition_id == 5
 
 
 def test_cuda_stream_synchronize_not_called_for_capacity_nack(monkeypatch):
-    sync_mock = MagicMock()
-    mock_stream = SimpleNamespace(synchronize=sync_mock)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda _dev: mock_stream)
+    _demote_stream, event = install_fake_demote_cuda(monkeypatch)
 
     def raise_capacity(*args, **kwargs):
         raise HKVWarmCapacityError("cannot fit in WARM pool")
@@ -588,7 +628,8 @@ def test_cuda_stream_synchronize_not_called_for_capacity_nack(monkeypatch):
     t1 = make_transition(transition_id=10, request_id="request-a")
     results = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1])
 
-    sync_mock.assert_not_called()
+    event.record.assert_not_called()
+    event.synchronize.assert_not_called()
     assert len(results) == 1
     assert results[0].status is KVCacheTransitionStatus.RETRYABLE_CAPACITY
     assert results[0].transition_id == 10
@@ -596,10 +637,7 @@ def test_cuda_stream_synchronize_not_called_for_capacity_nack(monkeypatch):
 
 
 def test_cuda_stream_synchronize_not_called_for_stale_validation(monkeypatch):
-    sync_mock = MagicMock()
-    mock_stream = SimpleNamespace(synchronize=sync_mock)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda _dev: mock_stream)
+    _demote_stream, event = install_fake_demote_cuda(monkeypatch)
 
     def raise_stale(*args, **kwargs):
         raise HKVWarmStaleValidationError("source HOT block mismatch")
@@ -612,7 +650,8 @@ def test_cuda_stream_synchronize_not_called_for_stale_validation(monkeypatch):
     t1 = make_transition(transition_id=12, request_id="request-a")
     results = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1])
 
-    sync_mock.assert_not_called()
+    event.record.assert_not_called()
+    event.synchronize.assert_not_called()
     assert len(results) == 1
     assert results[0].status is KVCacheTransitionStatus.STALE_VALIDATION
     assert results[0].transition_id == 12
@@ -658,10 +697,7 @@ def test_mixed_transition_results_preserve_input_order(
     second_outcome: str,
     expected_statuses: list[KVCacheTransitionStatus],
 ):
-    sync_mock = MagicMock()
-    mock_stream = SimpleNamespace(synchronize=sync_mock)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda _dev: mock_stream)
+    _demote_stream, event = install_fake_demote_cuda(monkeypatch)
 
     outcomes = {
         "request-a": first_outcome,
@@ -687,7 +723,10 @@ def test_mixed_transition_results_preserve_input_order(
     t2 = make_transition(transition_id=101, request_id="request-b")
     transitions = [t1, t2]
 
-    results = GPUModelRunner.handle_kv_cache_state_transitions(target, transitions)
+    launched = GPUModelRunner.handle_kv_cache_state_transitions(target, transitions)
+    assert launched == []
+    event.synchronize.assert_not_called()
+    results = GPUModelRunner._take_kv_transition_results(target)
 
     assert [result.transition_id for result in results] == [100, 101]
     assert [result.status for result in results] == expected_statuses
@@ -701,7 +740,7 @@ def test_mixed_transition_results_preserve_input_order(
     if second_outcome == "stale":
         assert "source HOT" in (results[1].error_message or "")
 
-    assert sync_mock.call_count == 1
+    event.synchronize.assert_called_once()
 
 
 def test_scheduler_accepts_ordered_mixed_status_results():
@@ -748,9 +787,7 @@ def test_success_appears_only_after_fence(monkeypatch):
     def do_sync():
         state_at_sync["pending_count"] = len(target._pending_kv_transition_results)
 
-    mock_stream = SimpleNamespace(synchronize=do_sync)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda _dev: mock_stream)
+    _demote_stream, _event = install_fake_demote_cuda(monkeypatch, synchronize=do_sync)
 
     migration_manager = SimpleNamespace(migrate=MagicMock(return_value=True))
     target = make_mock_model_runner(
@@ -758,7 +795,11 @@ def test_success_appears_only_after_fence(monkeypatch):
     )
 
     t1 = make_transition(transition_id=0)
-    results = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1])
+    launched = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1])
+    assert launched == []
+    assert "pending_count" not in state_at_sync
+
+    results = GPUModelRunner._take_kv_transition_results(target)
 
     assert state_at_sync["pending_count"] == 0
     assert len(results) == 1
@@ -769,9 +810,7 @@ def test_cuda_synchronize_failure_propagates(monkeypatch):
     def fail_sync():
         raise RuntimeError("CUDA device error during stream sync")
 
-    mock_stream = SimpleNamespace(synchronize=fail_sync)
-    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
-    monkeypatch.setattr(torch.cuda, "current_stream", lambda _dev: mock_stream)
+    install_fake_demote_cuda(monkeypatch, synchronize=fail_sync)
 
     migration_manager = SimpleNamespace(migrate=MagicMock(return_value=True))
     target = make_mock_model_runner(
@@ -779,8 +818,68 @@ def test_cuda_synchronize_failure_propagates(monkeypatch):
     )
 
     t1 = make_transition(transition_id=0)
+    launched = GPUModelRunner.handle_kv_cache_state_transitions(target, [t1])
+    assert launched == []
     with pytest.raises(RuntimeError, match="CUDA device error"):
-        GPUModelRunner.handle_kv_cache_state_transitions(target, [t1])
+        GPUModelRunner._take_kv_transition_results(target)
+    assert target._pending_kv_transition_results == []
+
+
+def test_prepare_attn_waits_only_for_outstanding_demotion(monkeypatch):
+    calls = []
+    event = object()
+    stream = SimpleNamespace(wait_event=lambda waited: calls.append(waited))
+    monkeypatch.setattr(
+        torch.cuda, "current_stream", lambda *_args, **_kwargs: stream
+    )
+
+    warm_slot_table = torch.full((2, 2), -1, dtype=torch.int32)
+    warm_residency = {
+        ("request-a", 0, 0): HKVWarmResidency(
+            warm_slot_id=4,
+            temporary_shadow_hot_block_id=1,
+        )
+    }
+    target = SimpleNamespace(
+        device=torch.device("cuda:0"),
+        hkv_warm_slot_table=warm_slot_table,
+        hkv_warm_migration_manager=SimpleNamespace(
+            warm_residency=warm_residency,
+            warm_residency_revision=1,
+        ),
+        _hkv_warm_slot_table_req_ids=None,
+        _hkv_warm_slot_table_revision=-1,
+        _hkv_warm_slot_table_num_reqs_after_padding=-1,
+        _hkv_demote_outstanding_req_ids={"request-a"},
+        hkv_demote_event=event,
+        block_tables=SimpleNamespace(
+            gather_block_tables=MagicMock(
+                return_value=(torch.zeros((2, 2), dtype=torch.int32),)
+            ),
+            compute_slot_mappings=MagicMock(return_value=torch.zeros((1, 1))),
+        ),
+    )
+    input_batch = SimpleNamespace(
+        req_ids=["request-a"],
+        num_reqs_after_padding=1,
+        idx_mapping=torch.tensor([0]),
+        query_start_loc=torch.tensor([0, 1]),
+        positions=torch.tensor([0]),
+        num_tokens_after_padding=1,
+    )
+
+    GPUModelRunner.prepare_attn(target, input_batch)
+
+    assert calls == [event]
+    assert warm_slot_table[0, 0].item() == 4
+
+    calls.clear()
+    target._hkv_warm_slot_table_revision = -1
+    target._hkv_demote_outstanding_req_ids = {"other-request"}
+    GPUModelRunner.prepare_attn(target, input_batch)
+
+    assert calls == []
+    assert warm_slot_table[0, 0].item() == 4
 
 
 def test_zero_token_result_reaches_scheduler():

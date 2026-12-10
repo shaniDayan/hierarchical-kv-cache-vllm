@@ -511,6 +511,44 @@ def test_population_failures_preserve_existing_residency(
     manager.allocator.validate_invariants()
 
 
+def test_quantization_failure_synchronizes_before_rollback(monkeypatch):
+    order: list[str] = []
+
+    def sync():
+        order.append("sync")
+
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: True)
+    monkeypatch.setattr(
+        torch.cuda,
+        "current_stream",
+        lambda *_args, **_kwargs: SimpleNamespace(synchronize=sync),
+    )
+
+    def quantize(**kwargs):
+        order.append("quantize")
+        raise RuntimeError("quantization failed")
+
+    monkeypatch.setattr(attn_utils, "quantize_hkv_blocks_to_warm", quantize)
+    real_rollback = HKVWarmSlotAllocator.rollback
+
+    def rollback(self, reservation):
+        order.append("rollback")
+        return real_rollback(self, reservation)
+
+    monkeypatch.setattr(HKVWarmSlotAllocator, "rollback", rollback)
+    manager = HKVWarmMigrationManager(
+        warm_capacity=1,
+        hot_kv_caches={},
+        warm_kv_caches={},
+        device=torch.device("cuda:0"),
+    )
+    with pytest.raises(RuntimeError, match="quantization failed"):
+        manager.migrate("request-a", ([transition(0, 3)],), ((3,),))
+
+    assert order == ["quantize", "sync", "rollback"]
+    assert manager.allocator.num_owned_slots == 0
+
+
 def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
     """Direct test for production quantize_hkv_blocks_to_warm without map tensors.
 
@@ -521,16 +559,31 @@ def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
     hot_cache = torch.zeros((32, 2, 16, 4, 64), dtype=torch.float16)
     warm_cache = torch.zeros((4, 2, 16, 4, 68), dtype=torch.int8)
 
-    quantized_slots = []
+    launches = []
 
-    def mock_triton(hot_k, hot_v, warm_k, warm_v, k_sc, v_sc, dest_slots):
-        quantized_slots.append(dest_slots.clone())
+    def mock_triton(
+        *,
+        hot_cache,
+        key_cache,
+        value_cache,
+        k_scale_cache,
+        v_scale_cache,
+        hot_block_ids,
+        warm_slot_ids,
+        pack_int4=False,
+    ):
+        del key_cache, value_cache, k_scale_cache, v_scale_cache
+        launches.append(
+            (
+                hot_cache.data_ptr(),
+                hot_cache.shape,
+                hot_block_ids.clone(),
+                warm_slot_ids.clone(),
+                pack_int4,
+            )
+        )
 
-    monkeypatch.setattr(
-        attn_utils,
-        "triton_reshape_and_cache_flash_per_token_head_quant",
-        mock_triton,
-    )
+    monkeypatch.setattr(attn_utils, "triton_quantize_hkv_hot_blocks", mock_triton)
 
     # 1. Turn 1: Physical HOT block 17 is quantized to WARM slot 0 without map tensor
     attn_utils.quantize_hkv_blocks_to_warm(
@@ -540,8 +593,12 @@ def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
         warm_slot_ids=(0,),
         device=torch.device("cpu"),
     )
-    assert len(quantized_slots) == 1
-    assert quantized_slots[0][0].item() == 0  # slot 0 * 16 + 0 = 0
+    assert len(launches) == 1
+    assert launches[0][0] == hot_cache.data_ptr()
+    assert launches[0][1] == hot_cache.shape
+    assert int(launches[0][2][0]) == 17
+    assert int(launches[0][3][0]) == 0
+    assert launches[0][4] is False
 
     # 2. Turn 2: Exact same physical HOT block 17 is reused and quantized to WARM slot 2
     attn_utils.quantize_hkv_blocks_to_warm(
@@ -551,5 +608,7 @@ def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
         warm_slot_ids=(2,),
         device=torch.device("cpu"),
     )
-    assert len(quantized_slots) == 2
-    assert quantized_slots[1][0].item() == 32  # slot 2 * 16 + 0 = 32
+    assert len(launches) == 2
+    assert launches[1][0] == hot_cache.data_ptr()
+    assert int(launches[1][2][0]) == 17
+    assert int(launches[1][3][0]) == 2

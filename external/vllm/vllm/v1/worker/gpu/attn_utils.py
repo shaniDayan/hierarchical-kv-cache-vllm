@@ -22,7 +22,7 @@ from vllm.v1.attention.backend import (
     CommonAttentionMetadata,
 )
 from vllm.v1.attention.ops.triton_reshape_and_cache_flash import (
-    triton_reshape_and_cache_flash_per_token_head_quant,
+    triton_quantize_hkv_hot_blocks,
 )
 from vllm.v1.kv_cache_interface import (
     AttentionSpec,
@@ -694,30 +694,21 @@ def quantize_hkv_blocks_to_warm(
             )
         block_size = warm_cache.shape[2]
 
-    assert block_size is not None
+    assert block_size is not None and block_size > 0
     hot_ids = torch.tensor(hot_block_ids, dtype=torch.int64, device=device)
     warm_ids = torch.tensor(warm_slot_ids, dtype=torch.int64, device=device)
-    offsets = torch.arange(block_size, dtype=torch.int64, device=device)
-    destination_slots = (warm_ids[:, None] * block_size + offsets).reshape(-1)
 
     for hot_cache, warm_key, warm_value, k_scales, v_scales, packed_int4 in (
         operations
     ):
-        hot_blocks = hot_cache.index_select(0, hot_ids)
-        hot_key = hot_blocks[:, 0].reshape(
-            -1, hot_blocks.shape[3], hot_blocks.shape[4]
-        )
-        hot_value = hot_blocks[:, 1].reshape(
-            -1, hot_blocks.shape[3], hot_blocks.shape[4]
-        )
-        triton_reshape_and_cache_flash_per_token_head_quant(
-            hot_key,
-            hot_value,
-            warm_key,
-            warm_value,
-            k_scales,
-            v_scales,
-            destination_slots,
+        triton_quantize_hkv_hot_blocks(
+            hot_cache=hot_cache,
+            key_cache=warm_key,
+            value_cache=warm_value,
+            k_scale_cache=k_scales,
+            v_scale_cache=v_scales,
+            hot_block_ids=hot_ids,
+            warm_slot_ids=warm_ids,
             pack_int4=packed_int4,
         )
 

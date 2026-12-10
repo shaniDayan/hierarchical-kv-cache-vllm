@@ -395,6 +395,238 @@ def triton_reshape_and_cache_flash_per_token_head_quant(
     )
 
 
+# Demotion-only quantize. Grid: (num_blocks * block_size, num_kv_heads).
+# Token index is src_block * block_size + slot. The source block is
+# hot_block_ids[src_block] in the 5D HOT cache. The destination block is
+# warm_slot_ids[src_block]. Token append does not use this kernel.
+@triton.jit
+def _quantize_hkv_hot_blocks_kernel(
+    hot_ptr,  # [num_hot_blocks, 2, block_size, num_kv_heads, head_size]
+    key_cache_ptr,  # [num_warm_blocks, block_size, num_kv_heads, head_size]
+    value_cache_ptr,
+    k_scale_cache_ptr,  # [num_warm_blocks, block_size, num_kv_heads]
+    v_scale_cache_ptr,
+    hot_block_ids_ptr,  # [num_blocks]
+    warm_slot_ids_ptr,  # [num_blocks]
+    stride_hot_blk: tl.int64,
+    stride_hot_kv: tl.int64,
+    stride_hot_slot: tl.int64,
+    stride_hot_head: tl.int64,
+    stride_hot_dim: tl.int64,
+    stride_kc_blk: tl.int64,
+    stride_kc_slot: tl.int64,
+    stride_kc_head: tl.int64,
+    stride_vc_blk: tl.int64,
+    stride_vc_slot: tl.int64,
+    stride_vc_head: tl.int64,
+    stride_ks_blk: tl.int64,
+    stride_ks_slot: tl.int64,
+    stride_ks_head: tl.int64,
+    stride_vs_blk: tl.int64,
+    stride_vs_slot: tl.int64,
+    stride_vs_head: tl.int64,
+    block_size: tl.constexpr,
+    head_size: tl.constexpr,
+    head_size_v: tl.constexpr,
+    HEAD_SIZE_PADDED: tl.constexpr,
+    QUANT_MAX: tl.constexpr,
+    QUANT_MIN: tl.constexpr,
+    IS_INT_QUANT: tl.constexpr,
+    PACK_INT4: tl.constexpr,
+):
+    tok = tl.program_id(0)
+    head = tl.program_id(1)
+    src_block = tok // block_size
+    slot_in_blk = tok % block_size
+    hot_blk = tl.load(hot_block_ids_ptr + src_block).to(tl.int64)
+    warm_blk = tl.load(warm_slot_ids_ptr + src_block).to(tl.int64)
+
+    dim_offs = tl.arange(0, HEAD_SIZE_PADDED)
+    hot_token = (
+        hot_blk * stride_hot_blk
+        + slot_in_blk * stride_hot_slot
+        + head * stride_hot_head
+    )
+
+    k_mask = dim_offs < head_size
+    k_h = tl.load(
+        hot_ptr + hot_token + dim_offs * stride_hot_dim,
+        mask=k_mask,
+        other=0.0,
+    ).to(tl.float32)
+    k_scale = tl.maximum(tl.max(tl.abs(k_h)) / QUANT_MAX, 1e-6)
+    tl.store(
+        k_scale_cache_ptr
+        + warm_blk * stride_ks_blk
+        + slot_in_blk * stride_ks_slot
+        + head * stride_ks_head,
+        k_scale,
+    )
+    k_q = k_h * (1.0 / k_scale)
+    if IS_INT_QUANT:
+        k_q = tl.where(k_q >= 0, k_q + 0.5, k_q - 0.5)
+    k_q = tl.clamp(k_q, QUANT_MIN, QUANT_MAX)
+    if PACK_INT4:
+        k_i = k_q.to(tl.int32)
+        k_pairs = tl.reshape(k_i, [HEAD_SIZE_PADDED // 2, 2])
+        k_shifts = tl.arange(0, 2) * 4
+        k_byte = tl.sum((k_pairs & 0xF) << k_shifts[None, :], axis=1) & 0xFF
+        k_packed = tl.where(k_byte >= 128, k_byte - 256, k_byte).to(tl.int8)
+        k_pair_offs = tl.arange(0, HEAD_SIZE_PADDED // 2)
+        tl.store(
+            key_cache_ptr
+            + warm_blk * stride_kc_blk
+            + slot_in_blk * stride_kc_slot
+            + head * stride_kc_head
+            + k_pair_offs,
+            k_packed,
+            mask=k_pair_offs < (head_size + 1) // 2,
+        )
+    else:
+        tl.store(
+            key_cache_ptr
+            + warm_blk * stride_kc_blk
+            + slot_in_blk * stride_kc_slot
+            + head * stride_kc_head
+            + dim_offs,
+            k_q,
+            mask=k_mask,
+        )
+
+    v_mask = dim_offs < head_size_v
+    v_h = tl.load(
+        hot_ptr + hot_token + stride_hot_kv + dim_offs * stride_hot_dim,
+        mask=v_mask,
+        other=0.0,
+    ).to(tl.float32)
+    v_scale = tl.maximum(tl.max(tl.abs(v_h)) / QUANT_MAX, 1e-6)
+    tl.store(
+        v_scale_cache_ptr
+        + warm_blk * stride_vs_blk
+        + slot_in_blk * stride_vs_slot
+        + head * stride_vs_head,
+        v_scale,
+    )
+    v_q = v_h * (1.0 / v_scale)
+    if IS_INT_QUANT:
+        v_q = tl.where(v_q >= 0, v_q + 0.5, v_q - 0.5)
+    v_q = tl.clamp(v_q, QUANT_MIN, QUANT_MAX)
+    if PACK_INT4:
+        v_i = v_q.to(tl.int32)
+        v_pairs = tl.reshape(v_i, [HEAD_SIZE_PADDED // 2, 2])
+        v_shifts = tl.arange(0, 2) * 4
+        v_byte = tl.sum((v_pairs & 0xF) << v_shifts[None, :], axis=1) & 0xFF
+        v_packed = tl.where(v_byte >= 128, v_byte - 256, v_byte).to(tl.int8)
+        v_pair_offs = tl.arange(0, HEAD_SIZE_PADDED // 2)
+        tl.store(
+            value_cache_ptr
+            + warm_blk * stride_vc_blk
+            + slot_in_blk * stride_vc_slot
+            + head * stride_vc_head
+            + v_pair_offs,
+            v_packed,
+            mask=v_pair_offs < (head_size_v + 1) // 2,
+        )
+    else:
+        tl.store(
+            value_cache_ptr
+            + warm_blk * stride_vc_blk
+            + slot_in_blk * stride_vc_slot
+            + head * stride_vc_head
+            + dim_offs,
+            v_q,
+            mask=v_mask,
+        )
+
+
+def triton_quantize_hkv_hot_blocks(
+    hot_cache: torch.Tensor,  # [num_hot_blocks, 2, block_size, num_heads, head]
+    key_cache: torch.Tensor,  # [num_warm_blocks, block_size, num_heads, packed]
+    value_cache: torch.Tensor,
+    k_scale_cache: torch.Tensor,
+    v_scale_cache: torch.Tensor,
+    hot_block_ids: torch.Tensor,  # [num_blocks]
+    warm_slot_ids: torch.Tensor,  # [num_blocks]
+    pack_int4: bool = False,
+) -> None:
+    """Quantize whole HOT blocks into WARM slots without gathering FP16.
+
+    Demotion only. Token append still uses
+    ``triton_reshape_and_cache_flash_per_token_head_quant``.
+    """
+    if hot_cache.ndim != 5 or hot_cache.shape[1] != 2:
+        raise ValueError(
+            "HOT KV cache must have shape "
+            "(num_blocks, 2, block_size, num_kv_heads, head_size)"
+        )
+    if hot_block_ids.shape != warm_slot_ids.shape or hot_block_ids.ndim != 1:
+        raise ValueError("HOT block ids and WARM slot ids must be 1-D and equal")
+    if hot_block_ids.numel() == 0:
+        return
+
+    cache_dtype = key_cache.dtype
+    if pack_int4:
+        if cache_dtype != torch.int8 or value_cache.dtype != torch.int8:
+            raise ValueError(
+                "Packed INT4 per-token-head cache must use torch.int8 storage"
+            )
+        quant_max, quant_min = _INT4_QUANT_MAX, _INT4_QUANT_MIN
+    else:
+        quant_params = _PER_TOKEN_HEAD_QUANT_PARAMS.get(cache_dtype)
+        if quant_params is None:
+            raise ValueError(
+                f"Per-token-head quantization not supported for cache dtype "
+                f"{cache_dtype}.  Supported: {list(_PER_TOKEN_HEAD_QUANT_PARAMS)}"
+            )
+        quant_max, quant_min = quant_params
+
+    num_blocks = hot_block_ids.shape[0]
+    block_size = hot_cache.shape[2]
+    num_kv_heads = hot_cache.shape[3]
+    head_size = hot_cache.shape[4]
+    head_size_padded = triton.next_power_of_2(head_size)
+    if current_platform.is_rocm() or current_platform.is_xpu():
+        num_warps = 4
+    else:
+        num_warps = min(16, max(1, head_size_padded // 32))
+
+    _quantize_hkv_hot_blocks_kernel[(num_blocks * block_size, num_kv_heads)](
+        hot_ptr=hot_cache,
+        key_cache_ptr=key_cache,
+        value_cache_ptr=value_cache,
+        k_scale_cache_ptr=k_scale_cache,
+        v_scale_cache_ptr=v_scale_cache,
+        hot_block_ids_ptr=hot_block_ids,
+        warm_slot_ids_ptr=warm_slot_ids,
+        stride_hot_blk=hot_cache.stride(0),
+        stride_hot_kv=hot_cache.stride(1),
+        stride_hot_slot=hot_cache.stride(2),
+        stride_hot_head=hot_cache.stride(3),
+        stride_hot_dim=hot_cache.stride(4),
+        stride_kc_blk=key_cache.stride(0),
+        stride_kc_slot=key_cache.stride(1),
+        stride_kc_head=key_cache.stride(2),
+        stride_vc_blk=value_cache.stride(0),
+        stride_vc_slot=value_cache.stride(1),
+        stride_vc_head=value_cache.stride(2),
+        stride_ks_blk=k_scale_cache.stride(0),
+        stride_ks_slot=k_scale_cache.stride(1),
+        stride_ks_head=k_scale_cache.stride(2),
+        stride_vs_blk=v_scale_cache.stride(0),
+        stride_vs_slot=v_scale_cache.stride(1),
+        stride_vs_head=v_scale_cache.stride(2),
+        block_size=block_size,
+        head_size=head_size,
+        head_size_v=head_size,
+        HEAD_SIZE_PADDED=head_size_padded,
+        QUANT_MAX=quant_max,
+        QUANT_MIN=quant_min,
+        IS_INT_QUANT=cache_dtype == torch.int8,
+        PACK_INT4=pack_int4,
+        num_warps=num_warps,
+    )
+
+
 def triton_reshape_and_cache_flash(
     key: torch.Tensor,  # [num_tokens, num_heads, head_size]
     value: torch.Tensor,  # [num_tokens, num_heads, head_size]

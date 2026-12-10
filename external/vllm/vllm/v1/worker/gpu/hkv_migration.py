@@ -7,7 +7,21 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+import torch
+
 from vllm.v1.kv_cache_state import KVCacheBlockTransition
+
+
+def _synchronize_current_stream(device: Any) -> None:
+    """Fence the stream that launched quantization before slots are reused."""
+    if not isinstance(device, torch.device):
+        try:
+            device = torch.device(device)
+        except (TypeError, RuntimeError):
+            return
+    if device.type != "cuda" or not torch.cuda.is_available():
+        return
+    torch.cuda.current_stream(device).synchronize()
 
 
 class HKVWarmAllocatorError(RuntimeError):
@@ -381,12 +395,14 @@ class HKVWarmMigrationManager:
         new_warm_slot_ids = tuple(
             mappings[key] for key in reservation.newly_allocated
         )
+        launched = False
         try:
             if new_hot_block_ids:
                 from vllm.v1.worker.gpu.attn_utils import (
                     quantize_hkv_blocks_to_warm,
                 )
 
+                launched = True
                 quantize_hkv_blocks_to_warm(
                     hot_kv_caches=self.hot_kv_caches,
                     warm_kv_caches=self.warm_kv_caches,
@@ -395,6 +411,8 @@ class HKVWarmMigrationManager:
                     device=self.device,
                 )
         except Exception:
+            if launched:
+                _synchronize_current_stream(self.device)
             self.allocator.rollback(reservation)
             raise
         self.allocator.commit(reservation)

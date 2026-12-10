@@ -17,6 +17,7 @@ hidden. Prefer utility functions defined elsewhere and call them from here,
 instead of embedding feature-specific logic directly.
 """
 
+import contextlib
 import functools
 import gc
 import time
@@ -142,8 +143,9 @@ logger = init_logger(__name__)
 # Hierarchical KV cache on this runner:
 # initialize_kv_cache: build HOT storage; defer the WARM pool or allocate it.
 # handle_kv_cache_state_transitions: allocate that pool on the first HOT->WARM
-#     demotion, migrate the blocks, and record each transition result.
+#     demotion, migrate on a side stream, and defer SUCCESS until the event.
 # prepare_attn: refresh the WARM slot table for mixed HOT/WARM attention.
+#     Wait for an in-flight demotion before publishing its new WARM slots.
 # _attach_kv_transition_results: attach migration results to the model output.
 # finish_requests: release WARM residency for finished and preempted requests.
 # shutdown: drop WARM caches, maps, the slot table, and the migration manager.
@@ -184,6 +186,20 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         self._hkv_warm_slot_table_num_reqs_after_padding = -1
         self._hkv_debug_demote_done = False
         self._pending_kv_transition_results: list[KVCacheTransitionResult] = []
+        # Side-stream HOT->WARM quantize. The event is recorded when work is
+        # launched and synchronized only when results are published.
+        self.hkv_demote_stream: torch.cuda.Stream | None = None
+        self.hkv_demote_event: torch.cuda.Event | None = None
+        self._hkv_demote_event_pending = False
+        self._hkv_demote_deferred: (
+            tuple[
+                list[KVCacheTransitionResult | None],
+                list[KVCacheStateTransition],
+                list[int],
+            ]
+            | None
+        ) = None
+        self._hkv_demote_outstanding_req_ids: set[str] = set()
 
         self.vocab_size = self.model_config.get_vocab_size()
         self.max_model_len = self.model_config.max_model_len
@@ -599,7 +615,71 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                 )
         self.kv_connector = get_kv_connector(self.vllm_config, kv_caches_dict)
 
+    def _hkv_cuda_device(self) -> torch.device | None:
+        device = self.device
+        if not isinstance(device, torch.device):
+            device = torch.device(device)
+        if device.type != "cuda" or not torch.cuda.is_available():
+            return None
+        return device
+
+    def _prepare_hkv_demote_stream(self) -> torch.cuda.Stream | None:
+        """Create the demote stream on first use and order it after HOT writes."""
+        device = GPUModelRunner._hkv_cuda_device(self)
+        if device is None:
+            return None
+        if self.hkv_demote_stream is None:
+            self.hkv_demote_stream = torch.cuda.Stream(device=device)
+            self.hkv_demote_event = torch.cuda.Event()
+        assert self.hkv_demote_stream is not None
+        self.hkv_demote_stream.wait_stream(torch.cuda.current_stream(device))
+        return self.hkv_demote_stream
+
+    def _publish_kv_transition_results(
+        self, indexed_results: list[KVCacheTransitionResult | None]
+    ) -> list[KVCacheTransitionResult]:
+        if any(result is None for result in indexed_results):
+            raise RuntimeError(
+                "KV transition result assembly failed: "
+                "missing result for at least one transition"
+            )
+        results = [result for result in indexed_results if result is not None]
+        self._pending_kv_transition_results.extend(results)
+        return results
+
+    def _complete_hkv_demotion(self) -> None:
+        """Synchronize the demote event, then publish deferred SUCCESS results."""
+        deferred = getattr(self, "_hkv_demote_deferred", None)
+        if not deferred:
+            return
+        indexed_results, transitions, success_indices = deferred
+        if getattr(self, "_hkv_demote_event_pending", False):
+            assert self.hkv_demote_event is not None
+            self.hkv_demote_event.synchronize()
+            self._hkv_demote_event_pending = False
+        for transition_idx in success_indices:
+            indexed_results[transition_idx] = transitions[transition_idx].to_result(
+                KVCacheTransitionStatus.SUCCESS
+            )
+        GPUModelRunner._publish_kv_transition_results(self, indexed_results)
+        self._hkv_demote_deferred = None
+        self._hkv_demote_outstanding_req_ids = set()
+
+    def _wait_for_outstanding_hkv_demotion(
+        self, req_ids: tuple[str, ...] | list[str]
+    ) -> None:
+        """Order the main stream after quantize before those WARM slots are read."""
+        outstanding = getattr(self, "_hkv_demote_outstanding_req_ids", None)
+        event = getattr(self, "hkv_demote_event", None)
+        if not outstanding or event is None or outstanding.isdisjoint(req_ids):
+            return
+        device = self.device
+        if not isinstance(device, torch.device):
+            device = torch.device(device)
+        torch.cuda.current_stream(device).wait_event(event)
+
     def _take_kv_transition_results(self) -> list[KVCacheTransitionResult]:
+        GPUModelRunner._complete_hkv_demotion(self)
         results = self._pending_kv_transition_results
         self._pending_kv_transition_results = []
         return results
@@ -650,95 +730,86 @@ class GPUModelRunner(LoRAModelRunnerMixin):
                 "Physical migration requires blocks_per_kv_block == 1"
             )
 
+        if getattr(self, "_hkv_demote_deferred", None) is not None:
+            GPUModelRunner._complete_hkv_demotion(self)
+
         indexed_results: list[KVCacheTransitionResult | None] = [
             None
         ] * len(transitions)
-        needs_cuda_sync = False
+        needs_demote_event = False
         successful_indices: list[int] = []
+        outstanding_req_ids: set[str] = set()
+        demote_stream = GPUModelRunner._prepare_hkv_demote_stream(self)
+        stream_cm = (
+            torch.cuda.stream(demote_stream)
+            if demote_stream is not None
+            else contextlib.nullcontext()
+        )
 
-        for transition_idx, transition in enumerate(transitions):
-            if (
-                transition.previous_state is not KVBlockState.HOT
-                or transition.new_state is not KVBlockState.WARM
-            ):
-                raise ValueError(
-                    "Physical migration currently supports only HOT->WARM; "
-                    f"got {transition.previous_state.value}->"
-                    f"{transition.new_state.value}"
-                )
-            if len(transition.changed_blocks) != 1:
-                raise ValueError(
-                    "Physical migration currently supports exactly one "
-                    "KV-cache group"
-                )
-            req_index = self.req_states.req_id_to_index.get(transition.request_id)
-            if req_index is None:
-                indexed_results[transition_idx] = transition.to_result(
-                    KVCacheTransitionStatus.STALE_VALIDATION,
-                    f"Request {transition.request_id} not found in "
-                    "model runner req_states",
-                )
-                continue
+        with stream_cm:
+            for transition_idx, transition in enumerate(transitions):
+                if (
+                    transition.previous_state is not KVBlockState.HOT
+                    or transition.new_state is not KVBlockState.WARM
+                ):
+                    raise ValueError(
+                        "Physical migration currently supports only HOT->WARM; "
+                        f"got {transition.previous_state.value}->"
+                        f"{transition.new_state.value}"
+                    )
+                if len(transition.changed_blocks) != 1:
+                    raise ValueError(
+                        "Physical migration currently supports exactly one "
+                        "KV-cache group"
+                    )
+                req_index = self.req_states.req_id_to_index.get(transition.request_id)
+                if req_index is None:
+                    indexed_results[transition_idx] = transition.to_result(
+                        KVCacheTransitionStatus.STALE_VALIDATION,
+                        f"Request {transition.request_id} not found in "
+                        "model runner req_states",
+                    )
+                    continue
 
-            group_num_blocks = self.block_tables.num_blocks.np[:, req_index]
-            request_block_table = tuple(
-                tuple(
-                    block_table.gpu[
-                        req_index, : int(num_blocks)
-                    ].tolist()
-                )
-                for block_table, num_blocks in zip(
-                    self.block_tables.block_tables,
-                    group_num_blocks,
-                    strict=True,
-                )
+                request_block_table = self.block_tables.host_block_table(req_index)
+                try:
+                    enqueued = self.hkv_warm_migration_manager.migrate(
+                        transition.request_id,
+                        transition.changed_blocks,
+                        request_block_table,
+                    )
+                    if enqueued:
+                        needs_demote_event = True
+                        outstanding_req_ids.add(transition.request_id)
+                    successful_indices.append(transition_idx)
+                except HKVWarmCapacityError as e:
+                    indexed_results[transition_idx] = transition.to_result(
+                        KVCacheTransitionStatus.RETRYABLE_CAPACITY,
+                        str(e),
+                    )
+                except HKVWarmStaleValidationError as e:
+                    indexed_results[transition_idx] = transition.to_result(
+                        KVCacheTransitionStatus.STALE_VALIDATION,
+                        str(e),
+                    )
+
+        if needs_demote_event and demote_stream is not None:
+            assert self.hkv_demote_event is not None
+            self.hkv_demote_event.record(demote_stream)
+            self._hkv_demote_event_pending = True
+            self._hkv_demote_outstanding_req_ids = outstanding_req_ids
+            self._hkv_demote_deferred = (
+                indexed_results,
+                transitions,
+                successful_indices,
             )
-            try:
-                enqueued = self.hkv_warm_migration_manager.migrate(
-                    transition.request_id,
-                    transition.changed_blocks,
-                    request_block_table,
-                )
-                if enqueued:
-                    needs_cuda_sync = True
-                successful_indices.append(transition_idx)
-            except HKVWarmCapacityError as e:
-                indexed_results[transition_idx] = transition.to_result(
-                    KVCacheTransitionStatus.RETRYABLE_CAPACITY,
-                    str(e),
-                )
-            except HKVWarmStaleValidationError as e:
-                indexed_results[transition_idx] = transition.to_result(
-                    KVCacheTransitionStatus.STALE_VALIDATION,
-                    str(e),
-                )
-
-        if needs_cuda_sync:
-            device = (
-                self.device
-                if isinstance(self.device, torch.device)
-                else torch.device(self.device)
-            )
-            if device.type == "cuda" and torch.cuda.is_available():
-                torch.cuda.current_stream(device).synchronize()
+            return []
 
         for transition_idx in successful_indices:
             indexed_results[transition_idx] = transitions[transition_idx].to_result(
                 KVCacheTransitionStatus.SUCCESS
             )
-
-        if any(result is None for result in indexed_results):
-            raise RuntimeError(
-                "KV transition result assembly failed: "
-                "missing result for at least one transition"
-            )
-
-        results = [
-            result for result in indexed_results if result is not None
-        ]
-
-        self._pending_kv_transition_results.extend(results)
-        return results
+        return GPUModelRunner._publish_kv_transition_results(self, indexed_results)
 
     def _init_kv_zero_meta(self) -> None:
         """Build KV-block zeroing metadata; invoked from gpu_worker."""
@@ -1263,6 +1334,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         if self.hkv_warm_slot_table is not None:
             assert self.hkv_warm_migration_manager is not None
             active_req_ids = tuple(input_batch.req_ids)
+            GPUModelRunner._wait_for_outstanding_hkv_demotion(self, active_req_ids)
             residency_revision = (
                 self.hkv_warm_migration_manager.warm_residency_revision
             )

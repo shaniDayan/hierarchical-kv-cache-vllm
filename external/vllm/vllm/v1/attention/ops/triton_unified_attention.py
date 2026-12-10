@@ -459,6 +459,15 @@ def kernel_unified_attention(
                 other=-1,
             ).to(tl.int64)
             is_warm = warm_block_idx >= 0
+            # All -1 means this tile is HOT-only. Skip the WARM load,
+            # scale load, and blend, and use the unscaled HOT path.
+            tile_has_warm = tl.max(is_warm.to(tl.int32)) > 0
+        else:
+            tile_has_warm = False
+
+        if USE_HKV_MIXED_READ and tile_has_warm:
+            # HOT lanes still come from the block table. WARM lanes must
+            # not dereference the corresponding HOT block.
             physical_block_idx = tl.load(
                 block_tables_ptr + block_table_offset + seq_offset // BLOCK_SIZE,
                 mask=tile_mask & ~is_warm,
@@ -511,19 +520,19 @@ def kernel_unified_attention(
             K = _cast_kv_tile(K_load, Q, k_scale, KV_QUANT_MODE)
             V = _cast_kv_tile(V_load, Q, v_scale, KV_QUANT_MODE)
         else:
-            v_offset = (
-                physical_block_idx[:, None] * stride_v_cache_0
-                + kv_head_idx * stride_v_cache_2
-                + offs_d[None, :] * stride_v_cache_3
-                + (seq_offset % BLOCK_SIZE)[:, None] * stride_v_cache_1
-            )
-            k_offset = (
-                physical_block_idx[None, :] * stride_k_cache_0
-                + kv_head_idx * stride_k_cache_2
-                + offs_d[:, None] * stride_k_cache_3
-                + (seq_offset % BLOCK_SIZE)[None, :] * stride_k_cache_1
-            )
-            if USE_HKV_MIXED_READ:
+            if USE_HKV_MIXED_READ and tile_has_warm:
+                v_offset = (
+                    physical_block_idx[:, None] * stride_v_cache_0
+                    + kv_head_idx * stride_v_cache_2
+                    + offs_d[None, :] * stride_v_cache_3
+                    + (seq_offset % BLOCK_SIZE)[:, None] * stride_v_cache_1
+                )
+                k_offset = (
+                    physical_block_idx[None, :] * stride_k_cache_0
+                    + kv_head_idx * stride_k_cache_2
+                    + offs_d[:, None] * stride_k_cache_3
+                    + (seq_offset % BLOCK_SIZE)[None, :] * stride_k_cache_1
+                )
                 hot_lane_mask = tile_mask & ~is_warm
                 warm_k_dim = (offs_d // 2) if HKV_WARM_PACK_INT4 else offs_d
                 warm_v_dim = warm_k_dim
@@ -626,7 +635,7 @@ def kernel_unified_attention(
             v_token_head_scales = tl.load(
                 v_scale_cache_ptr + v_scale_idx, mask=tile_mask, other=1.0
             )
-        elif USE_HKV_MIXED_READ:
+        elif USE_HKV_MIXED_READ and tile_has_warm:
             hkv_k_scale_idx = (
                 warm_block_idx * stride_hkv_ks_blk
                 + (seq_offset % BLOCK_SIZE) * stride_hkv_ks_slot
@@ -668,7 +677,10 @@ def kernel_unified_attention(
 
         # S : (BLOCK_M, TILE_SIZE)
         S = tl.zeros(shape=(BLOCK_M, TILE_SIZE), dtype=tl.float32)
-        if USE_TOKEN_HEAD_SCALES:
+        if USE_HKV_MIXED_READ and not tile_has_warm:
+            # HOT tile: same unscaled dot as the non-mixed kernel.
+            S += score_scale * tl.dot(Q, K)
+        elif USE_TOKEN_HEAD_SCALES:
             # Per-token-head quant: fuse softmax_scale with per-head k_scale
             # to avoid a separate BLOCK_M × TILE_SIZE multiply on S.
             S += tl.dot(Q, K) * (score_scale * k_token_head_scales[None, :])
@@ -710,7 +722,9 @@ def kernel_unified_attention(
             else:
                 sw_mask_v = (dist < SLIDING_WINDOW) & (dist > -SLIDING_WINDOW)
             V = tl.where(sw_mask_v, V, 0.0)
-        if USE_TOKEN_HEAD_SCALES:
+        if USE_HKV_MIXED_READ and not tile_has_warm:
+            acc += tl.dot(P.to(V.dtype), V)
+        elif USE_TOKEN_HEAD_SCALES:
             # Per-token-head quant: apply v_scale to P instead of V.
             P_v = (P * v_token_head_scales[None, :]).to(V.dtype)
             acc += tl.dot(P_v, V)

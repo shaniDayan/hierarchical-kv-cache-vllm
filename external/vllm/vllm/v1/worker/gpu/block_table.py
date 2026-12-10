@@ -69,6 +69,12 @@ class BlockTables:
         self.input_block_tables: list[torch.Tensor] = [
             torch.zeros_like(b.gpu) for b in self.block_tables
         ]
+        # Host mirror of block ids, updated in append_block_ids. Demotion
+        # validates against this copy so it does not D2H the GPU table.
+        self.block_table_cpu: list[torch.Tensor] = [
+            torch.zeros(block_table.gpu.shape, dtype=torch.int32, pin_memory=True)
+            for block_table in self.block_tables
+        ]
 
         self.slot_mappings = torch.zeros(
             self.num_kv_cache_groups,
@@ -117,7 +123,23 @@ class BlockTables:
             if bpk > 1:
                 block_ids = [b * bpk + k for b in block_ids for k in range(bpk)]
             self.block_tables[i].stage_write(req_index, start, block_ids)
+            if block_ids:
+                # Write the host mirror directly. A device tensor here would
+                # sync the current stream and put the fence back.
+                self.block_table_cpu[i].numpy()[
+                    req_index, start : start + len(block_ids)
+                ] = block_ids
             self.num_blocks.np[i, req_index] = start + len(block_ids)
+
+    def host_block_table(self, req_index: int) -> tuple[tuple[int, ...], ...]:
+        """Return one request's block ids from the pinned host mirror."""
+        counts = self.num_blocks.np[:, req_index]
+        tables: list[tuple[int, ...]] = []
+        for group_index in range(self.num_kv_cache_groups):
+            count = int(counts[group_index])
+            row = self.block_table_cpu[group_index][req_index, :count]
+            tables.append(tuple(int(block_id) for block_id in row.tolist()))
+        return tuple(tables)
 
     def apply_staged_writes(self) -> None:
         if self.num_kv_cache_groups == 1:

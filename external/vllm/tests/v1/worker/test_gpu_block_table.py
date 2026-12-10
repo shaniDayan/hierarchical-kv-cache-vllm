@@ -35,6 +35,8 @@ def test_block_tables_apply_staged_writes_fuses_kv_groups(monkeypatch):
         new_block_ids=([1, 2], [10, 11], []),
         overwrite=True,
     )
+    assert block_tables.block_table_cpu[0][0, :2].tolist() == [1, 2]
+    assert block_tables.block_table_cpu[1][0, :4].tolist() == [20, 21, 22, 23]
     block_tables.append_block_ids(
         req_index=1,
         new_block_ids=([3], [12], [5, 6]),
