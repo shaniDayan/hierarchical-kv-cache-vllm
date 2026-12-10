@@ -598,8 +598,10 @@ class KVCacheManager:
     ) -> tuple[list[KVCacheBlockTransition], ...]:
         """Plan a request-level state transition without mutating metadata.
 
-        Shared blocks are kept HOT but excluded from the returned request-level
-        transition payload. When a computed-token boundary is supplied,
+        Private blocks with ``ref_cnt == 1`` are eligible. A complete prefix
+        block with ``ref_cnt > 1`` is eligible for ``WARM`` when it has a
+        block hash, so every holder can attach to one INT8 copy. Unhashed
+        shared blocks stay HOT. When a computed-token boundary is supplied,
         demotion applies only to complete blocks.
         """
         if num_computed_tokens is not None and num_computed_tokens < 0:
@@ -618,9 +620,6 @@ class KVCacheManager:
                 if block.is_null or block.ref_cnt == 0:
                     continue
 
-                if block.ref_cnt > 1:
-                    continue
-
                 if (
                     state is not KVBlockState.HOT
                     and num_complete_blocks is not None
@@ -631,10 +630,17 @@ class KVCacheManager:
                 if block.hierarchy_state is state:
                     continue
 
+                block_hash: bytes | None = None
+                if block.ref_cnt > 1:
+                    if state is not KVBlockState.WARM or block.block_hash is None:
+                        continue
+                    block_hash = block.block_hash
+
                 changed_group.append(
                     KVCacheBlockTransition(
                         logical_block_index=block_index,
                         source_hot_block_id=block.block_id,
+                        block_hash=block_hash,
                     )
                 )
             changed_blocks.append(changed_group)
@@ -682,24 +688,46 @@ class KVCacheManager:
                         f"logical block {logical_idx}: expected block_id "
                         f"{expected_hot_id}, found {block.block_id}"
                     )
-                if block.ref_cnt != 1:
+                shared_prefix = (
+                    block.ref_cnt > 1
+                    and block.block_hash is not None
+                    and transition.new_state is KVBlockState.WARM
+                )
+                if block.ref_cnt != 1 and not shared_prefix:
                     raise ValueError(
                         f"Cannot reclaim shared or unreferenced block during commit "
                         f"for request {transition.request_id} group {group_idx} "
                         f"logical block {logical_idx}: ref_cnt={block.ref_cnt}"
                     )
-                validated_reclaims.append((group_idx, logical_idx, block))
+                if (
+                    block_trans.block_hash is not None
+                    and block_trans.block_hash != block.block_hash
+                ):
+                    raise ValueError(
+                        f"Shared block hash mismatch during commit for "
+                        f"request {transition.request_id} group {group_idx} "
+                        f"logical block {logical_idx}"
+                    )
+                validated_reclaims.append(
+                    (group_idx, logical_idx, block, shared_prefix)
+                )
 
         freed_blocks: list[KVCacheBlock] = []
         null_block = self.block_pool.null_block
 
-        for group_idx, logical_idx, block in validated_reclaims:
+        for group_idx, logical_idx, block, shared_prefix in validated_reclaims:
             if transition.new_state is KVBlockState.WARM:
-                if self.enable_caching and block.block_hash is not None:
-                    self.block_pool._maybe_evict_cached_block(block)
                 current_group = request_blocks[group_idx]
                 current_group[logical_idx] = null_block
-                freed_blocks.append(block)
+                if shared_prefix:
+                    # Other sessions still address this HOT block. Drop only
+                    # this session's reference. The last reference evicts the
+                    # hash and returns the block to the pool below.
+                    block.ref_cnt -= 1
+                else:
+                    if self.enable_caching and block.block_hash is not None:
+                        self.block_pool._maybe_evict_cached_block(block)
+                    freed_blocks.append(block)
             else:
                 block.hierarchy_state = transition.new_state
 
@@ -738,7 +766,12 @@ class KVCacheManager:
         for group_idx, group in enumerate(request_blocks):
             if group_idx < len(planned):
                 for block_trans in planned[group_idx]:
-                    group[block_trans.logical_block_index].hierarchy_state = state
+                    block = group[block_trans.logical_block_index]
+                    # Shared prefix blocks stay addressable as HOT until every
+                    # holder has dropped its reference in commit.
+                    if block.ref_cnt > 1:
+                        continue
+                    block.hierarchy_state = state
         return planned
 
     def get_block_ids(self, request_id: str) -> tuple[list[int], ...]:

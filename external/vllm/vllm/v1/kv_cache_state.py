@@ -25,10 +25,16 @@ class KVCacheTransitionStatus(str, Enum):
 
 @dataclass(frozen=True, slots=True)
 class KVCacheBlockTransition:
-    """One changed request block and its current physical HOT source."""
+    """One changed request block and its current physical HOT source.
+
+    ``block_hash`` is set for a complete prefix-cache block shared by more
+    than one request. Sessions that carry the same hash attach to one INT8
+    WARM slot. Private blocks leave it unset.
+    """
 
     logical_block_index: int
     source_hot_block_id: int
+    block_hash: bytes | None = None
 
 
 def normalize_transition_blocks(
@@ -113,6 +119,33 @@ class KVCacheStateTransition:
             status=status,
             error_message=error_message,
         )
+
+
+def count_demoted_hot_blocks(
+    transitions: Sequence[KVCacheStateTransition],
+) -> int:
+    """Count HOT blocks that pending WARM demotions will release.
+
+    A shared prefix block is identified by ``block_hash``. Several sessions
+    can name that same source HOT id, and it is freed only when the last
+    reference commits, so it counts once.
+    """
+    seen_shared: set[int] = set()
+    released = 0
+    for transition in transitions:
+        if (
+            transition.previous_state is not KVBlockState.HOT
+            or transition.new_state is not KVBlockState.WARM
+        ):
+            continue
+        for group in transition.changed_blocks:
+            for block in group:
+                if block.block_hash is not None:
+                    if block.source_hot_block_id in seen_shared:
+                        continue
+                    seen_shared.add(block.source_hot_block_id)
+                released += 1
+    return released
 
 
 def classify_request_kv_state(

@@ -13,6 +13,7 @@ from vllm.v1.worker.gpu.hkv_migration import (
     HKVWarmMigrationManager,
     HKVWarmSlotAllocator,
     HKVWarmStaleValidationError,
+    shared_warm_owner_key,
 )
 
 
@@ -272,8 +273,12 @@ def key(request_id: str, group: int, logical_block: int) -> tuple[str, int, int]
     return request_id, group, logical_block
 
 
-def transition(logical_block: int, hot_block: int) -> KVCacheBlockTransition:
-    return KVCacheBlockTransition(logical_block, hot_block)
+def transition(
+    logical_block: int,
+    hot_block: int,
+    block_hash: bytes | None = None,
+) -> KVCacheBlockTransition:
+    return KVCacheBlockTransition(logical_block, hot_block, block_hash)
 
 
 def test_allocator_determinism_identity_and_reuse():
@@ -553,3 +558,79 @@ def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
     )
     assert len(quantized_slots) == 2
     assert quantized_slots[1][0].item() == 32  # slot 2 * 16 + 0 = 32
+
+
+def test_shared_prefix_quantizes_once_and_releases_on_last_user(monkeypatch):
+    manager = HKVWarmMigrationManager(
+        warm_capacity=4,
+        hot_kv_caches={"layer": object()},
+        warm_kv_caches={},
+        device="cpu",
+    )
+    quantized = []
+
+    def quantize(**kwargs):
+        quantized.append((kwargs["hot_block_ids"], kwargs["warm_slot_ids"]))
+
+    monkeypatch.setattr(attn_utils, "quantize_hkv_blocks_to_warm", quantize)
+    prefix_hash = b"shared-prefix"
+    owner = shared_warm_owner_key(0, prefix_hash)
+
+    assert manager.migrate(
+        "session-a",
+        ([transition(0, 17, prefix_hash), transition(1, 3)],),
+        ((17, 3),),
+    )
+    # The shared prefix is already resident, so only session-b's private
+    # block is quantized. The migrate still returns True for that block.
+    assert manager.migrate(
+        "session-b",
+        ([transition(0, 17, prefix_hash), transition(1, 4)],),
+        ((17, 4),),
+    )
+
+    assert quantized == [((17, 3), (0, 1)), ((4,), (2,))]
+    # A session with only the shared prefix allocates nothing and does not
+    # quantize. Its row stores the existing slot id.
+    assert (
+        manager.migrate(
+            "session-d",
+            ([transition(0, 21, prefix_hash)],),
+            ((21,),),
+        )
+        is False
+    )
+    assert quantized == [((17, 3), (0, 1)), ((4,), (2,))]
+    slot_a = manager.warm_residency[key("session-a", 0, 0)]
+    slot_b = manager.warm_residency[key("session-b", 0, 0)]
+    slot_d = manager.warm_residency[key("session-d", 0, 0)]
+    assert slot_a.warm_slot_id == slot_b.warm_slot_id == slot_d.warm_slot_id == 0
+    assert slot_d.temporary_shadow_hot_block_id == 21
+    assert slot_a.shared_owner_key == slot_b.shared_owner_key == owner
+    assert manager.shared_warm[(0, prefix_hash)].users == 3
+    assert manager.allocator.lookup(owner) == 0
+    assert manager.allocator.num_owned_slots == 3
+
+    assert manager.release_request("session-a") == (1,)
+    assert key("session-a", 0, 0) not in manager.warm_residency
+    assert manager.shared_warm[(0, prefix_hash)].users == 2
+    assert manager.allocator.lookup(owner) == 0
+    assert manager.warm_residency[key("session-b", 0, 0)].warm_slot_id == 0
+
+    assert manager.release_request("session-b") == (2,)
+    assert manager.shared_warm[(0, prefix_hash)].users == 1
+    assert manager.release_request("session-d") == (0,)
+    assert manager.shared_warm == {}
+    assert manager.allocator.lookup(owner) is None
+    assert manager.allocator.num_owned_slots == 0
+
+    # A recycled HOT id with a different hash must not reuse the prefix slot.
+    hot_reused = manager.migrate(
+        "session-c",
+        ([transition(0, 17, b"other-prefix")],),
+        ((17,),),
+    )
+    assert hot_reused is True
+    assert manager.warm_residency[key("session-c", 0, 0)].warm_slot_id == 0
+    assert quantized[-1] == ((17,), (0,))
+    manager.allocator.validate_invariants()

@@ -64,6 +64,7 @@ from vllm.v1.kv_cache_state import (
     KVCacheTransitionResult,
     KVCacheTransitionStatus,
     classify_request_kv_state,
+    count_demoted_hot_blocks,
 )
 from vllm.v1.metrics.perf import ModelMetrics, PerfStats
 from vllm.v1.metrics.stats import PrefixCacheStats, SchedulerStats
@@ -1484,12 +1485,8 @@ class Scheduler(SchedulerInterface):
         if used_hot_blocks / usable_hot_blocks < start:
             return []
 
-        projected_released_blocks = sum(
-            len(group)
-            for transition in self._pending_kv_transitions.values()
-            if transition.previous_state is KVBlockState.HOT
-            and transition.new_state is KVBlockState.WARM
-            for group in transition.changed_blocks
+        projected_released_blocks = count_demoted_hot_blocks(
+            tuple(self._pending_kv_transitions.values())
         )
         projected_used_blocks = used_hot_blocks - projected_released_blocks
         if projected_used_blocks / usable_hot_blocks <= stop:
@@ -1528,8 +1525,8 @@ class Scheduler(SchedulerInterface):
                 )
                 break
 
-            projected_released_blocks += sum(
-                len(group) for group in transition.changed_blocks
+            projected_released_blocks = count_demoted_hot_blocks(
+                tuple(self._pending_kv_transitions.values())
             )
             projected_used_blocks = used_hot_blocks - projected_released_blocks
             if projected_used_blocks / usable_hot_blocks <= stop:

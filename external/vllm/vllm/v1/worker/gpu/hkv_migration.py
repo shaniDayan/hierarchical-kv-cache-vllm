@@ -35,6 +35,32 @@ def is_hkv_multi_block_warm_migration_enabled() -> bool:
 
 
 HKVWarmLogicalKey = tuple[str, int, int]
+SHARED_WARM_OWNER_PREFIX = "\x00hkv-shared:"
+
+
+def shared_warm_owner_key(
+    cache_group_index: int, block_hash: bytes
+) -> HKVWarmLogicalKey:
+    """Allocator key for one shared INT8 prefix block.
+
+    The leading NUL keeps the key from matching a request id, so
+    ``release_request`` cannot free the slot by name. The hash, not the HOT
+    block id, is the identity: HOT ids are reused after the last reference
+    returns the FP16 block to the pool.
+    """
+    if not isinstance(block_hash, (bytes, bytearray)) or isinstance(block_hash, str):
+        raise TypeError("shared WARM block hash must be bytes")
+    if len(block_hash) == 0:
+        raise ValueError("shared WARM block hash must be non-empty")
+    if not isinstance(cache_group_index, int) or isinstance(cache_group_index, bool):
+        raise TypeError("cache_group_index must be an integer")
+    if cache_group_index < 0:
+        raise ValueError("cache_group_index must be non-negative")
+    return (
+        SHARED_WARM_OWNER_PREFIX + bytes(block_hash).hex(),
+        cache_group_index,
+        0,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +83,20 @@ class HKVWarmReservation:
 class HKVWarmResidency:
     warm_slot_id: int
     temporary_shadow_hot_block_id: int
+    # Set when this request row aliases a shared prefix slot. The allocator
+    # owner is that key, not ``(request_id, group, logical)``.
+    shared_owner_key: HKVWarmLogicalKey | None = None
+
+
+@dataclass
+class SharedWarmSlot:
+    """One INT8 prefix slot and the sessions still reading it."""
+
+    owner_key: HKVWarmLogicalKey
+    warm_slot_id: int
+    block_hash: bytes
+    cache_group_index: int
+    users: int
 
 
 class HKVWarmSlotAllocator:
@@ -293,6 +333,8 @@ class HKVWarmMigrationManager:
         self.device = device
         self.warm_residency: dict[tuple[str, int, int], HKVWarmResidency] = {}
         self.warm_residency_revision = 0
+        self.shared_warm: dict[tuple[int, bytes], SharedWarmSlot] = {}
+        self._shared_warm_by_owner: dict[HKVWarmLogicalKey, SharedWarmSlot] = {}
 
     def migrate(
         self,
@@ -302,13 +344,17 @@ class HKVWarmMigrationManager:
     ) -> bool:
         """Populate logical WARM residency from validated HOT blocks.
 
-        Returns True if new quantization work was enqueued, False if all
-        requested blocks were already resident (idempotent repeat).
+        Returns True if new quantization work was enqueued, False if every
+        requested block was already resident or only attached to an existing
+        shared INT8 slot. A hashed prefix block allocates one synthetic owner
+        key the first time it is seen. Later sessions record a residency row
+        that points at that slot and do not quantize again.
         """
         if len(changed_blocks) != len(request_block_table):
             raise ValueError("transition and block-table groups must match")
 
         normalized: dict[HKVWarmLogicalKey, int] = {}
+        block_hashes: dict[HKVWarmLogicalKey, bytes | None] = {}
         for cache_group_index, group in enumerate(changed_blocks):
             current_group = request_block_table[cache_group_index]
             for block in group:
@@ -332,6 +378,7 @@ class HKVWarmMigrationManager:
                     raise ValueError(
                         "source HOT block ID must be a non-negative integer"
                     )
+                block_hash = self._validated_block_hash(block.block_hash)
                 previous_source = normalized.get(key)
                 if (
                     previous_source is not None
@@ -340,7 +387,12 @@ class HKVWarmMigrationManager:
                     raise ValueError(
                         f"logical key {key!r} has conflicting HOT sources"
                     )
+                if key in block_hashes and block_hashes[key] != block_hash:
+                    raise ValueError(
+                        f"logical key {key!r} has conflicting block hashes"
+                    )
                 normalized[key] = source_hot_block_id
+                block_hashes[key] = block_hash
 
                 if block.logical_block_index >= len(current_group):
                     raise HKVWarmStaleValidationError(
@@ -365,49 +417,115 @@ class HKVWarmMigrationManager:
                         f"HOT block {existing.temporary_shadow_hot_block_id}"
                     )
 
-        new_entries = {
-            key: hot_block_id
-            for key, hot_block_id in normalized.items()
-            if key not in self.warm_residency
-        }
-        if not new_entries:
+        # ``None`` owner means a private block whose allocator key is the
+        # request row. A shared row stores the synthetic owner key.
+        rows: list[tuple[HKVWarmLogicalKey, int, HKVWarmLogicalKey | None]] = []
+        reserve_hot: dict[HKVWarmLogicalKey, int] = {}
+        new_shared_owners: set[HKVWarmLogicalKey] = set()
+        for key, hot_block_id in normalized.items():
+            if key in self.warm_residency:
+                continue
+            block_hash = block_hashes[key]
+            if block_hash is None:
+                reserve_hot[key] = hot_block_id
+                rows.append((key, hot_block_id, None))
+                continue
+            owner = shared_warm_owner_key(key[1], block_hash)
+            map_key = (key[1], block_hash)
+            if map_key not in self.shared_warm and owner not in new_shared_owners:
+                reserve_hot[owner] = hot_block_id
+                new_shared_owners.add(owner)
+            rows.append((key, hot_block_id, owner))
+        if not rows:
             return False
 
-        reservation = self.allocator.reserve_many(new_entries)
-        mappings = dict(reservation.mappings)
-        new_hot_block_ids = tuple(
-            new_entries[key] for key in reservation.newly_allocated
-        )
-        new_warm_slot_ids = tuple(
-            mappings[key] for key in reservation.newly_allocated
-        )
-        try:
-            if new_hot_block_ids:
-                from vllm.v1.worker.gpu.attn_utils import (
-                    quantize_hkv_blocks_to_warm,
-                )
-
-                quantize_hkv_blocks_to_warm(
-                    hot_kv_caches=self.hot_kv_caches,
-                    warm_kv_caches=self.warm_kv_caches,
-                    hot_block_ids=new_hot_block_ids,
-                    warm_slot_ids=new_warm_slot_ids,
-                    device=self.device,
-                )
-        except Exception:
-            self.allocator.rollback(reservation)
-            raise
-        self.allocator.commit(reservation)
-        for key, hot_block_id in new_entries.items():
-            self.warm_residency[key] = HKVWarmResidency(
-                warm_slot_id=mappings[key],
-                temporary_shadow_hot_block_id=hot_block_id,
+        mappings: dict[HKVWarmLogicalKey, int] = {}
+        quantized = False
+        if reserve_hot:
+            reservation = self.allocator.reserve_many(reserve_hot)
+            mappings = dict(reservation.mappings)
+            new_hot_block_ids = tuple(
+                reserve_hot[key] for key in reservation.newly_allocated
             )
+            new_warm_slot_ids = tuple(
+                mappings[key] for key in reservation.newly_allocated
+            )
+            try:
+                if new_hot_block_ids:
+                    from vllm.v1.worker.gpu.attn_utils import (
+                        quantize_hkv_blocks_to_warm,
+                    )
+
+                    quantize_hkv_blocks_to_warm(
+                        hot_kv_caches=self.hot_kv_caches,
+                        warm_kv_caches=self.warm_kv_caches,
+                        hot_block_ids=new_hot_block_ids,
+                        warm_slot_ids=new_warm_slot_ids,
+                        device=self.device,
+                    )
+                    quantized = True
+            except Exception:
+                self.allocator.rollback(reservation)
+                raise
+            self.allocator.commit(reservation)
+
+        self._publish_warm_rows(rows, block_hashes, mappings, new_shared_owners)
         self.warm_residency_revision += 1
-        return True
+        return quantized
+
+    def _publish_warm_rows(
+        self,
+        rows: Sequence[tuple[HKVWarmLogicalKey, int, HKVWarmLogicalKey | None]],
+        block_hashes: dict[HKVWarmLogicalKey, bytes | None],
+        mappings: dict[HKVWarmLogicalKey, int],
+        new_shared_owners: set[HKVWarmLogicalKey],
+    ) -> None:
+        """Record per-request residency after the reservation has committed."""
+        counted_owners: set[HKVWarmLogicalKey] = set()
+        for request_key, hot_block_id, owner in rows:
+            if owner is None:
+                self.warm_residency[request_key] = HKVWarmResidency(
+                    warm_slot_id=mappings[request_key],
+                    temporary_shadow_hot_block_id=hot_block_id,
+                )
+                continue
+            block_hash = block_hashes[request_key]
+            assert block_hash is not None
+            map_key = (request_key[1], block_hash)
+            shared = self.shared_warm.get(map_key)
+            if shared is None:
+                shared = SharedWarmSlot(
+                    owner_key=owner,
+                    warm_slot_id=mappings[owner],
+                    block_hash=block_hash,
+                    cache_group_index=request_key[1],
+                    users=0,
+                )
+                self.shared_warm[map_key] = shared
+                self._shared_warm_by_owner[owner] = shared
+            if owner not in counted_owners:
+                shared.users += 1
+                counted_owners.add(owner)
+            self.warm_residency[request_key] = HKVWarmResidency(
+                warm_slot_id=shared.warm_slot_id,
+                temporary_shadow_hot_block_id=hot_block_id,
+                shared_owner_key=owner,
+            )
+        # ``new_shared_owners`` is accepted so a failed publish cannot leave
+        # an allocated owner without a user count. Every new owner is in
+        # ``rows`` and is counted above.
+        missing = new_shared_owners - counted_owners
+        if missing:
+            raise HKVWarmOwnershipError(
+                f"shared WARM owners were reserved but not published: {missing!r}"
+            )
 
     def release_request(self, request_id: str) -> tuple[int, ...]:
-        """Invalidate and release all WARM mappings owned by a request."""
+        """Invalidate and release WARM mappings owned by a request.
+
+        Private slots are freed immediately. A shared prefix slot is freed
+        only when this request is the last one still reading it.
+        """
         request_entries = [
             (key, entry)
             for key, entry in self.warm_residency.items()
@@ -415,10 +533,47 @@ class HKVWarmMigrationManager:
         ]
         if not request_entries:
             return ()
-        released_slots = self.allocator.release_keys(
-            key for key, _ in request_entries
+        released_slots = list(
+            self.allocator.release_keys(key for key, _ in request_entries)
         )
+        seen_owners: set[HKVWarmLogicalKey] = set()
+        for _, entry in request_entries:
+            owner = entry.shared_owner_key
+            if owner is None or owner in seen_owners:
+                continue
+            seen_owners.add(owner)
+            slot = self._drop_shared_user(owner)
+            if slot is not None:
+                released_slots.append(slot)
         for key, _ in request_entries:
             del self.warm_residency[key]
         self.warm_residency_revision += 1
-        return released_slots
+        return tuple(released_slots)
+
+    def _drop_shared_user(self, owner_key: HKVWarmLogicalKey) -> int | None:
+        entry = self._shared_warm_by_owner.get(owner_key)
+        if entry is None:
+            raise HKVWarmOwnershipError(
+                f"shared WARM owner {owner_key!r} is not registered"
+            )
+        if entry.users <= 0:
+            raise HKVWarmOwnershipError(
+                f"shared WARM owner {owner_key!r} has no users"
+            )
+        entry.users -= 1
+        if entry.users > 0:
+            return None
+        del self._shared_warm_by_owner[owner_key]
+        del self.shared_warm[(entry.cache_group_index, entry.block_hash)]
+        released = self.allocator.release_key(owner_key)
+        return released
+
+    @staticmethod
+    def _validated_block_hash(block_hash: bytes | None) -> bytes | None:
+        if block_hash is None:
+            return None
+        if not isinstance(block_hash, (bytes, bytearray)):
+            raise TypeError("shared WARM block hash must be bytes")
+        if len(block_hash) == 0:
+            raise ValueError("shared WARM block hash must be non-empty")
+        return bytes(block_hash)
