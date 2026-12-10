@@ -11,8 +11,10 @@ from vllm.v1.worker.gpu import attn_utils
 from vllm.v1.worker.gpu.hkv_migration import (
     HKVWarmCapacityError,
     HKVWarmMigrationManager,
+    HKVWarmResidency,
     HKVWarmSlotAllocator,
     HKVWarmStaleValidationError,
+    hkv_cold_pool_blocks,
 )
 
 
@@ -523,7 +525,9 @@ def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
 
     quantized_slots = []
 
-    def mock_triton(hot_k, hot_v, warm_k, warm_v, k_sc, v_sc, dest_slots):
+    def mock_triton(
+        hot_k, hot_v, warm_k, warm_v, k_sc, v_sc, dest_slots, pack_int4=False
+    ):
         quantized_slots.append(dest_slots.clone())
 
     monkeypatch.setattr(
@@ -553,3 +557,107 @@ def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
     )
     assert len(quantized_slots) == 2
     assert quantized_slots[1][0].item() == 32  # slot 2 * 16 + 0 = 32
+
+
+def test_cold_pool_blocks_default_and_invalid(monkeypatch):
+    monkeypatch.delenv("HKV_COLD_POOL_BLOCKS", raising=False)
+    assert hkv_cold_pool_blocks() == 0
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "32")
+    assert hkv_cold_pool_blocks() == 32
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "nope")
+    with pytest.raises(ValueError, match="HKV_COLD_POOL_BLOCKS"):
+        hkv_cold_pool_blocks()
+
+
+def test_spill_and_restore_round_trip_copies_int8_slots(monkeypatch):
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "4")
+    warm = torch.arange(2 * 2 * 2 * 2 * 4, dtype=torch.int8).reshape(2, 2, 2, 2, 4)
+    warm_caches = {"layer": warm, "alias": warm}
+    manager = HKVWarmMigrationManager(
+        warm_capacity=2,
+        hot_kv_caches={},
+        warm_kv_caches=warm_caches,
+        device=torch.device("cpu"),
+    )
+    key = ("req", 0, 3)
+    reservation = manager.allocator.reserve_many([key])
+    manager.allocator.commit(reservation)
+    manager.warm_residency[key] = HKVWarmResidency(
+        warm_slot_id=0,
+        temporary_shadow_hot_block_id=9,
+    )
+    original = warm[0].clone()
+    blocks = ([KVCacheBlockTransition(3, 0)],)
+
+    assert manager.spill_request_to_cold("req", blocks) is True
+    assert key not in manager.warm_residency
+    assert manager.allocator.num_free_slots == 2
+    assert manager.cold_residency[key].cold_slot_id == 0
+    assert manager.cold_kv_caches["alias"] is manager.cold_kv_caches["layer"]
+    assert torch.equal(manager.cold_kv_caches["layer"][0], original)
+    assert manager.spill_request_to_cold("req", blocks) is False
+
+    warm[0].fill_(7)
+    assert manager.restore_request_from_cold("req", blocks) is True
+    assert torch.equal(warm[0], original)
+    assert key in manager.warm_residency
+    assert manager.cold_residency == {}
+    assert manager.cold_allocator is not None
+    assert manager.cold_allocator.num_free_slots == 4
+    assert manager.restore_request_from_cold("req", blocks) is False
+    assert manager.spill_request_to_cold("req", blocks) is True
+    manager.release_request("req")
+    assert manager.cold_residency == {}
+    assert manager.cold_allocator.num_free_slots == 4
+
+
+def test_spill_rolls_back_when_cold_pool_is_full(monkeypatch):
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "1")
+    warm = torch.zeros((2, 2, 1, 1, 4), dtype=torch.int8)
+    manager = HKVWarmMigrationManager(
+        warm_capacity=2,
+        hot_kv_caches={},
+        warm_kv_caches={"layer": warm},
+        device=torch.device("cpu"),
+    )
+    keys = [("req", 0, 0), ("req", 0, 1)]
+    reservation = manager.allocator.reserve_many(keys)
+    manager.allocator.commit(reservation)
+    for slot, key in enumerate(keys):
+        manager.warm_residency[key] = HKVWarmResidency(
+            warm_slot_id=slot,
+            temporary_shadow_hot_block_id=slot,
+        )
+    blocks = (
+        [
+            KVCacheBlockTransition(0, 0),
+            KVCacheBlockTransition(1, 0),
+        ],
+    )
+
+    with pytest.raises(HKVWarmCapacityError, match="COLD slots"):
+        manager.spill_request_to_cold("req", blocks)
+
+    assert set(manager.warm_residency) == set(keys)
+    assert manager.cold_residency == {}
+    assert manager.allocator.num_free_slots == 0
+
+
+def test_spill_rejects_residency_mismatch(monkeypatch):
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "2")
+    warm = torch.zeros((1, 2, 1, 1, 4), dtype=torch.int8)
+    manager = HKVWarmMigrationManager(
+        warm_capacity=1,
+        hot_kv_caches={},
+        warm_kv_caches={"layer": warm},
+        device=torch.device("cpu"),
+    )
+    key = ("req", 0, 0)
+    reservation = manager.allocator.reserve_many([key])
+    manager.allocator.commit(reservation)
+    manager.warm_residency[key] = HKVWarmResidency(0, 1)
+
+    with pytest.raises(HKVWarmStaleValidationError, match="does not match"):
+        manager.spill_request_to_cold(
+            "req", ([KVCacheBlockTransition(4, 0)],)
+        )

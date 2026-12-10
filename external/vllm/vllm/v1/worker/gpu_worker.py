@@ -848,6 +848,7 @@ class Worker(WorkerBase):
         supported_transitions = {
             (KVBlockState.HOT, KVBlockState.WARM),
             (KVBlockState.WARM, KVBlockState.COLD),
+            (KVBlockState.COLD, KVBlockState.WARM),
             (KVBlockState.HOT, KVBlockState.COLD),
         }
         for transition in transitions:

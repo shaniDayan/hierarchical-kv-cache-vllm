@@ -31,6 +31,21 @@ from vllm.v1.worker.gpu.model_runner import GPUModelRunner
 from vllm.v1.worker.gpu_worker import Worker
 
 
+def make_bare_scheduler() -> Scheduler:
+    """Scheduler shell for ACK tests that do not run Scheduler.__init__."""
+    sched = Scheduler.__new__(Scheduler)
+    sched._pending_kv_transitions = {}
+    sched._pending_finish_requests = {}
+    sched._kv_demotion_capacity_failure_count = 0
+    sched._kv_demotion_capacity_cooldown_steps_remaining = 0
+    sched._kv_demotion_capacity_probe_required = False
+    sched._kv_demotion_capacity_probe_transition_id = None
+    sched._kv_cold_spill_required = False
+    sched.kv_cache_demotion_start_utilization = None
+    sched.requests = {}
+    return sched
+
+
 def make_transition(
     transition_id: int = 0,
     request_id: str = "request",
@@ -144,7 +159,6 @@ def test_enabled_v2_receives_transitions_before_zero_token_runner(monkeypatch):
         ("multiple_groups", "exactly one"),
         ("block_expansion", "blocks_per_kv_block"),
         ("hot_to_cold", "only HOT->WARM"),
-        ("warm_to_cold", "only HOT->WARM"),
     ],
 )
 def test_enabled_migration_rejects_unsupported_configurations(
@@ -173,11 +187,6 @@ def test_enabled_migration_rejects_unsupported_configurations(
             target.block_tables.blocks_per_kv_block = [2]
         elif case == "hot_to_cold":
             transition = make_transition(new_state=KVBlockState.COLD)
-        else:
-            transition = make_transition(
-                previous_state=KVBlockState.WARM,
-                new_state=KVBlockState.COLD,
-            )
         call = partial(
             GPUModelRunner.handle_kv_cache_state_transitions,
             target,
@@ -186,6 +195,44 @@ def test_enabled_migration_rejects_unsupported_configurations(
 
     with pytest.raises(ValueError, match=message):
         call()
+
+
+def test_cold_transitions_dispatch_to_spill_and_restore():
+    migration_manager = SimpleNamespace(
+        migrate=MagicMock(),
+        spill_request_to_cold=MagicMock(return_value=True),
+        restore_request_from_cold=MagicMock(return_value=True),
+    )
+    target = make_mock_model_runner(migration_manager=migration_manager)
+    spill = make_transition(
+        transition_id=1,
+        previous_state=KVBlockState.WARM,
+        new_state=KVBlockState.COLD,
+    )
+    restore = make_transition(
+        transition_id=2,
+        previous_state=KVBlockState.COLD,
+        new_state=KVBlockState.WARM,
+    )
+
+    results = GPUModelRunner.handle_kv_cache_state_transitions(
+        target, [restore, spill]
+    )
+
+    migration_manager.spill_request_to_cold.assert_called_once_with(
+        "request",
+        spill.changed_blocks,
+    )
+    migration_manager.restore_request_from_cold.assert_called_once_with(
+        "request",
+        restore.changed_blocks,
+    )
+    migration_manager.migrate.assert_not_called()
+    assert [result.status for result in results] == [
+        KVCacheTransitionStatus.SUCCESS,
+        KVCacheTransitionStatus.SUCCESS,
+    ]
+    assert [result.transition_id for result in results] == [2, 1]
 
 
 def test_shadow_migration_preserves_logical_and_cache_group_identity():
@@ -705,7 +752,7 @@ def test_mixed_transition_results_preserve_input_order(
 
 
 def test_scheduler_accepts_ordered_mixed_status_results():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t1 = make_transition(transition_id=30, request_id="request-a")
     t2 = make_transition(transition_id=31, request_id="request-b")
     sched._pending_kv_transitions = {
@@ -821,7 +868,7 @@ def test_zero_token_result_reaches_scheduler():
     )
 
     # Scheduler validation accepts this
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t = sched_out.kv_cache_state_transitions[0]
     sched._pending_kv_transitions = {t.request_id: t}
     sched.requests = {t.request_id: SimpleNamespace(kv_cache_state=KVBlockState.HOT)}
@@ -832,7 +879,7 @@ def test_zero_token_result_reaches_scheduler():
 
 
 def test_scheduler_validates_transition_results_exact_match():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t = make_transition(transition_id=1, request_id="r1")
     sched._pending_kv_transitions = {"r1": t}
     sched.requests = {"r1": SimpleNamespace(kv_cache_state=KVBlockState.HOT)}
@@ -854,7 +901,7 @@ def test_scheduler_validates_transition_results_exact_match():
 
 
 def test_scheduler_rejects_missing_result():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t = make_transition(transition_id=1, request_id="r1")
     sched._pending_kv_transitions = {"r1": t}
     sched.requests = {"r1": SimpleNamespace(kv_cache_state=KVBlockState.HOT)}
@@ -874,7 +921,7 @@ def test_scheduler_rejects_missing_result():
 
 
 def test_scheduler_rejects_extra_result():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t = make_transition(transition_id=1, request_id="r1")
     sched._pending_kv_transitions = {"r1": t}
     sched.requests = {"r1": SimpleNamespace(kv_cache_state=KVBlockState.HOT)}
@@ -899,7 +946,7 @@ def test_scheduler_rejects_extra_result():
 
 
 def test_scheduler_rejects_duplicate_result():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t1 = make_transition(transition_id=1, request_id="r1")
     t2 = make_transition(transition_id=2, request_id="r2")
     sched._pending_kv_transitions = {"r1": t1, "r2": t2}
@@ -934,7 +981,7 @@ def test_scheduler_rejects_duplicate_result():
 
 
 def test_scheduler_rejects_mismatched_transition_id():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t = make_transition(transition_id=1, request_id="r1")
     sched._pending_kv_transitions = {"r1": t}
     sched.requests = {"r1": SimpleNamespace(kv_cache_state=KVBlockState.HOT)}
@@ -963,7 +1010,7 @@ def test_scheduler_rejects_mismatched_transition_id():
 
 
 def test_scheduler_rejects_mismatched_signature():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t = make_transition(
         transition_id=1,
         request_id="r1",
@@ -998,7 +1045,7 @@ def test_scheduler_rejects_mismatched_signature():
 
 
 def test_scheduler_rejects_missing_pending_transition():
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     t = make_transition(transition_id=1, request_id="r1")
     sched._pending_kv_transitions = {}  # Empty pending transitions
     sched.requests = {"r1": SimpleNamespace(kv_cache_state=KVBlockState.HOT)}
@@ -1071,7 +1118,7 @@ def _make_mock_scheduler_for_commit(
         get_blocks=lambda _req: SimpleNamespace(blocks=(blocks,)),
         commit_request_kv_transition=commit_transition,
     )
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     sched._pending_kv_transitions = {}
     sched.requests = {request_id: request}
     sched.kv_cache_manager = kv_cache_manager
@@ -1539,7 +1586,7 @@ def test_scheduler_waiting_for_streaming_req_non_pending_assertion_invariant():
 
 def test_scheduler_lifecycle_guards_while_pending():
     t = make_transition(transition_id=1, request_id="r1")
-    sched = Scheduler.__new__(Scheduler)
+    sched = make_bare_scheduler()
     sched._pending_kv_transitions = {"r1": t}
     sched._pending_finish_requests = {}
     sched.requests = {

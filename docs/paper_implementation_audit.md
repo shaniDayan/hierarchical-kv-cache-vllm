@@ -45,7 +45,7 @@ The LaTeX source is not in the repository. This audit is against the pasted pape
 | Eligibility | Only resumable sessions waiting for streaming input; running excluded; finished release rather than WARM | 1 | Filter: `resumable` and `WAITING_FOR_STREAMING_REQ` and `kv_cache_state is HOT` | Add that already-WARM idle sessions are not re-selected until they resume (state HOT again) | “Candidates must also have request-level state HOT. A demoted idle session stays WARM until the next turn.” |
 | LRU | Sort by `last_activity_time`, then `arrival_time`, then `request_id` | 1 | sort key in `_demote_kv_sessions_under_pressure`; `test_pressure_demotion_uses_deterministic_tie_breaking` | None | — |
 | In-flight projection | Pending HOT→WARM releases counted once; pending sessions excluded | 1 | `projected_released_blocks` over `_pending_kv_transitions`; skip IDs already pending | None | — |
-| Tiers: HOT + WARM GPU-resident; COLD not implemented | 1 / 5 | Physical: `initialize_hkv_warm_kv_caches` on `device`. COLD: `KVBlockState.COLD` exists; scheduler clamps HOT→COLD to WARM and skips WARM→COLD; worker runner accepts only HOT→WARM | Keep as written; optionally mention leftover COLD enum/classifier | “COLD is a logical label and future CPU offload path. The worker executes only HOT→WARM.” |
+| Tiers: HOT + WARM GPU-resident; COLD is an optional pinned-host copy | 1 / 5 | Physical WARM stays on device. `HKV_COLD_POOL_BLOCKS > 0` spills a full WARM pool to pinned host memory and restores it to WARM before the next turn. Idle-time classification still clamps COLD. `HOT → COLD` is rejected. | Describe COLD as optional and off by default | “With `HKV_COLD_POOL_BLOCKS` unset, the worker executes only HOT→WARM. When the host pool is enabled, a full GPU WARM pool spills idle INT8 slots to pinned memory and copies them back before attention.” |
 | Incomplete tails stay HOT | 1 | `num_complete_blocks = num_computed_tokens // block_size` | None | — |
 | Shared prefixes stay HOT (`ref_cnt == 1` only) | 1 | `plan_request_kv_state` / `commit_request_kv_transition` | Prefix caching is **not** disabled by HKV init; only experiments set `enable_prefix_caching=False` | “The planner refuses shared blocks. The prototype still allows prefix caching, but the replay harness disables it so every block is private.” |
 | Null HOT placeholders + logical WARM map; already-demoted positions skipped | 1 | `commit_request_kv_transition` replaces with `null_block`; `plan_request_kv_state` skips `is_null`; `HKVWarmMigrationManager.warm_residency` | None | — |
@@ -116,7 +116,7 @@ The LaTeX source is not in the repository. This audit is against the pasted pape
 ## Implemented mechanisms missing from the paper
 
 1. **Idle-time demotion path** still compiled in (`kv_cache_hot/cold_idle_threshold_seconds`), bypassed only when pressure thresholds are set.
-2. **COLD classification clamp** (`classify_request_kv_state` → COLD, then scheduler forces WARM or skips).
+2. **COLD classification clamp** on the idle-time path (`classify_request_kv_state` → COLD, then the scheduler forces WARM or skips). Pressure mode can spill to pinned memory when `HKV_COLD_POOL_BLOCKS > 0`.
 3. **GPU `hkv_hot_to_warm_maps`** still allocated and counted in the persistent budget; mixed attention uses the **logical slot table**, not those maps (`HKVWarmMigrationManager.migrate` does not update them).
 4. **CUDA stream fence** and **ordered signature validation** of worker ACKs (`transition_id`, states, changed-block triples).
 5. **Exponential WARM-capacity backoff + single-session probe**.
@@ -155,7 +155,7 @@ The LaTeX source is not in the repository. This audit is against the pasted pape
 
 ## Bottom line
 
-The paper’s architecture story (pressure LRU HOT→WARM, GPU INT8 WARM, mixed Triton attention, two-phase ACK, no COLD) matches the prototype.
+The paper’s architecture story (pressure LRU HOT→WARM, GPU INT8 WARM, mixed Triton attention, two-phase ACK) matches the prototype when `HKV_COLD_POOL_BLOCKS` is unset. An optional pinned-host COLD copy is implemented on top of that path and is off by default.
 
 The main factual fixes are:
 

@@ -142,7 +142,8 @@ logger = init_logger(__name__)
 # Hierarchical KV cache on this runner:
 # initialize_kv_cache: build HOT storage; defer the WARM pool or allocate it.
 # handle_kv_cache_state_transitions: allocate that pool on the first HOT->WARM
-#     demotion, migrate the blocks, and record each transition result.
+#     demotion, migrate the blocks, spill WARM->COLD, restore COLD->WARM,
+#     and record each transition result.
 # prepare_attn: refresh the WARM slot table for mixed HOT/WARM attention.
 # _attach_kv_transition_results: attach migration results to the model output.
 # finish_requests: release WARM residency for finished and preempted requests.
@@ -621,7 +622,7 @@ class GPUModelRunner(LoRAModelRunnerMixin):
     def handle_kv_cache_state_transitions(
         self, transitions: list[KVCacheStateTransition]
     ) -> list[KVCacheTransitionResult]:
-        """Physically shadow-migrate logical transitions into WARM storage."""
+        """Apply HOT->WARM, WARM->COLD, and COLD->WARM KV transitions."""
         if not transitions:
             return []
 
@@ -653,79 +654,105 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         indexed_results: list[KVCacheTransitionResult | None] = [
             None
         ] * len(transitions)
-        needs_cuda_sync = False
-        successful_indices: list[int] = []
-
+        spill_indices: list[int] = []
+        hot_indices: list[int] = []
+        restore_indices: list[int] = []
         for transition_idx, transition in enumerate(transitions):
-            if (
-                transition.previous_state is not KVBlockState.HOT
-                or transition.new_state is not KVBlockState.WARM
-            ):
+            state_change = (transition.previous_state, transition.new_state)
+            if state_change == (KVBlockState.WARM, KVBlockState.COLD):
+                spill_indices.append(transition_idx)
+            elif state_change == (KVBlockState.HOT, KVBlockState.WARM):
+                hot_indices.append(transition_idx)
+            elif state_change == (KVBlockState.COLD, KVBlockState.WARM):
+                restore_indices.append(transition_idx)
+            else:
                 raise ValueError(
-                    "Physical migration currently supports only HOT->WARM; "
+                    "Physical migration currently supports only "
+                    "HOT->WARM, WARM->COLD, and COLD->WARM; "
                     f"got {transition.previous_state.value}->"
                     f"{transition.new_state.value}"
                 )
-            if len(transition.changed_blocks) != 1:
-                raise ValueError(
-                    "Physical migration currently supports exactly one "
-                    "KV-cache group"
-                )
-            req_index = self.req_states.req_id_to_index.get(transition.request_id)
-            if req_index is None:
-                indexed_results[transition_idx] = transition.to_result(
-                    KVCacheTransitionStatus.STALE_VALIDATION,
-                    f"Request {transition.request_id} not found in "
-                    "model runner req_states",
-                )
-                continue
 
-            group_num_blocks = self.block_tables.num_blocks.np[:, req_index]
-            request_block_table = tuple(
-                tuple(
-                    block_table.gpu[
-                        req_index, : int(num_blocks)
-                    ].tolist()
+        # Spill first so a same-step restore can reuse the freed GPU slots.
+        for phase in (spill_indices, hot_indices, restore_indices):
+            needs_cuda_sync = False
+            successful_indices: list[int] = []
+            for transition_idx in phase:
+                transition = transitions[transition_idx]
+                if len(transition.changed_blocks) != 1:
+                    raise ValueError(
+                        "Physical migration currently supports exactly one "
+                        "KV-cache group"
+                    )
+                req_index = self.req_states.req_id_to_index.get(
+                    transition.request_id
                 )
-                for block_table, num_blocks in zip(
-                    self.block_tables.block_tables,
-                    group_num_blocks,
-                    strict=True,
-                )
-            )
-            try:
-                enqueued = self.hkv_warm_migration_manager.migrate(
-                    transition.request_id,
-                    transition.changed_blocks,
-                    request_block_table,
-                )
-                if enqueued:
-                    needs_cuda_sync = True
-                successful_indices.append(transition_idx)
-            except HKVWarmCapacityError as e:
-                indexed_results[transition_idx] = transition.to_result(
-                    KVCacheTransitionStatus.RETRYABLE_CAPACITY,
-                    str(e),
-                )
-            except HKVWarmStaleValidationError as e:
-                indexed_results[transition_idx] = transition.to_result(
-                    KVCacheTransitionStatus.STALE_VALIDATION,
-                    str(e),
-                )
+                if req_index is None:
+                    indexed_results[transition_idx] = transition.to_result(
+                        KVCacheTransitionStatus.STALE_VALIDATION,
+                        f"Request {transition.request_id} not found in "
+                        "model runner req_states",
+                    )
+                    continue
+                try:
+                    if transition_idx in hot_indices:
+                        group_num_blocks = self.block_tables.num_blocks.np[
+                            :, req_index
+                        ]
+                        request_block_table = tuple(
+                            tuple(
+                                block_table.gpu[
+                                    req_index, : int(num_blocks)
+                                ].tolist()
+                            )
+                            for block_table, num_blocks in zip(
+                                self.block_tables.block_tables,
+                                group_num_blocks,
+                                strict=True,
+                            )
+                        )
+                        enqueued = self.hkv_warm_migration_manager.migrate(
+                            transition.request_id,
+                            transition.changed_blocks,
+                            request_block_table,
+                        )
+                        if enqueued:
+                            needs_cuda_sync = True
+                    elif transition_idx in spill_indices:
+                        self.hkv_warm_migration_manager.spill_request_to_cold(
+                            transition.request_id,
+                            transition.changed_blocks,
+                        )
+                    else:
+                        self.hkv_warm_migration_manager.restore_request_from_cold(
+                            transition.request_id,
+                            transition.changed_blocks,
+                        )
+                    successful_indices.append(transition_idx)
+                except HKVWarmCapacityError as e:
+                    indexed_results[transition_idx] = transition.to_result(
+                        KVCacheTransitionStatus.RETRYABLE_CAPACITY,
+                        str(e),
+                    )
+                except HKVWarmStaleValidationError as e:
+                    indexed_results[transition_idx] = transition.to_result(
+                        KVCacheTransitionStatus.STALE_VALIDATION,
+                        str(e),
+                    )
 
-        if needs_cuda_sync:
-            device = (
-                self.device
-                if isinstance(self.device, torch.device)
-                else torch.device(self.device)
-            )
-            if device.type == "cuda" and torch.cuda.is_available():
-                torch.cuda.current_stream(device).synchronize()
+            if needs_cuda_sync:
+                device = (
+                    self.device
+                    if isinstance(self.device, torch.device)
+                    else torch.device(self.device)
+                )
+                if device.type == "cuda" and torch.cuda.is_available():
+                    torch.cuda.current_stream(device).synchronize()
 
-        for transition_idx in successful_indices:
-            indexed_results[transition_idx] = transitions[transition_idx].to_result(
-                KVCacheTransitionStatus.SUCCESS
-            )
+            for transition_idx in successful_indices:
+                indexed_results[transition_idx] = transitions[
+                    transition_idx
+                ].to_result(KVCacheTransitionStatus.SUCCESS)
 
         if any(result is None for result in indexed_results):
             raise RuntimeError(
@@ -1861,6 +1888,13 @@ class GPUModelRunner(LoRAModelRunnerMixin):
         if manager is not None:
             manager.allocator.clear()
             manager.warm_residency.clear()
+            cold_allocator = getattr(manager, "cold_allocator", None)
+            if cold_allocator is not None:
+                cold_allocator.clear()
+            for attr_name in ("cold_residency", "cold_kv_caches"):
+                container = getattr(manager, attr_name, None)
+                if container is not None:
+                    container.clear()
         self.hkv_warm_migration_manager = None
         self.hkv_warm_slot_table = None
         for attr_name in (

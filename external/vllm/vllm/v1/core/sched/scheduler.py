@@ -60,11 +60,13 @@ from vllm.v1.engine import (
 from vllm.v1.kv_cache_interface import KVCacheConfig
 from vllm.v1.kv_cache_state import (
     KVBlockState,
+    KVCacheBlockTransition,
     KVCacheStateTransition,
     KVCacheTransitionResult,
     KVCacheTransitionStatus,
     classify_request_kv_state,
 )
+from vllm.v1.worker.gpu.hkv_migration import hkv_cold_pool_blocks
 from vllm.v1.metrics.perf import ModelMetrics, PerfStats
 from vllm.v1.metrics.stats import PrefixCacheStats, SchedulerStats
 from vllm.v1.outputs import DraftTokenIds, KVConnectorOutput, ModelRunnerOutput
@@ -95,14 +97,28 @@ _KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS = 16
 
 def _warm_pool_reported_empty(error_message: str | None) -> bool:
     """True when the worker refused a move because zero WARM slots remain."""
-    return error_message is not None and "only 0 available" in error_message
+    return (
+        error_message is not None
+        and "only 0 available" in error_message
+        and "COLD slots" not in error_message
+    )
+
+
+def _cold_pool_reported_empty(error_message: str | None) -> bool:
+    """True when the pinned host pool cannot take another spill."""
+    return (
+        error_message is not None
+        and "COLD slots" in error_message
+        and "only 0 available" in error_message
+    )
 
 # schedule: admit, preempt, and maintain idle KV sessions for one step.
 # _classify_idle_kv_sessions: time-based idle tiers, or pressure demotion.
 # _demote_kv_sessions_under_pressure: HOT->WARM when HOT utilization is high.
 # _plan_kv_state_transition: record a pending tier move and its blocks.
 # _validate_kv_cache_transition_results: commit a move, or when WARM is full
-#     abort oldest idle WARM sessions; otherwise back off.
+#     spill idle WARM sessions to COLD when the host pool is enabled;
+#     otherwise abort them. Other capacity failures back off.
 # _evict_idle_sessions_for_admission: abort oldest idle sessions to free HOT.
 #     WARM-backed idle sessions stay eligible after their HOT blocks are gone.
 # _evict_idle_warm_sessions_when_pool_full: abort oldest idle WARM sessions
@@ -147,6 +163,7 @@ class Scheduler(SchedulerInterface):
         self._kv_demotion_capacity_cooldown_steps_remaining = 0
         self._kv_demotion_capacity_probe_required = False
         self._kv_demotion_capacity_probe_transition_id: int | None = None
+        self._kv_cold_spill_required = False
         self._hkv_on_demand_warm_pool_requested = False
         self.cache_config = vllm_config.cache_config
         self.lora_config = vllm_config.lora_config
@@ -500,6 +517,9 @@ class Scheduler(SchedulerInterface):
         # This maintenance runs only when schedule() is already invoked. A
         # future deadline wakeup is needed when all sessions await streaming input.
         kv_state_transitions = self._classify_idle_kv_sessions()
+        if hkv_cold_pool_blocks() > 0:
+            kv_state_transitions.extend(self._plan_cold_spills())
+            kv_state_transitions.extend(self._plan_cold_restores())
         for transition in kv_state_transitions:
             logger.info(
                 "Idle KV state transition: request_id=%s %s->%s "
@@ -725,6 +745,16 @@ class Scheduler(SchedulerInterface):
 
                 request = request_queue.peek_request()
                 request_id = request.request_id
+
+                # A resumed COLD session stays queued until its host copy is
+                # back in a WARM slot. This step runs no tokens for it.
+                if (
+                    request.kv_cache_state is KVBlockState.COLD
+                    and request.status is RequestStatus.WAITING
+                ):
+                    request_queue.pop_request()
+                    step_skipped_waiting.prepend_request(request)
+                    continue
 
                 # try to promote blocked statuses while traversing skipped queue.
                 if self._is_blocked_waiting_status(
@@ -1401,10 +1431,11 @@ class Scheduler(SchedulerInterface):
         assert len(session._all_token_ids) >= len(session.prompt_token_ids)
         session.arrival_time = update.arrival_time
         session.mark_activity(update.arrival_time)
-        # The request is active again, but historical residency is preserved
-        # for lazy mixed HOT/WARM attention. Future COLD restoration will
-        # explicitly move COLD blocks to WARM before attention.
-        session.kv_cache_state = KVBlockState.HOT
+        # Historical blocks stay in WARM or COLD. A COLD session stays COLD
+        # until schedule() copies it back into a WARM slot. Other sessions
+        # become HOT so later complete blocks can be demoted again.
+        if session.kv_cache_state is not KVBlockState.COLD:
+            session.kv_cache_state = KVBlockState.HOT
         session.sampling_params = update.sampling_params
         session.max_tokens = update.max_tokens
         if session.status == RequestStatus.WAITING_FOR_STREAMING_REQ:
@@ -1467,6 +1498,13 @@ class Scheduler(SchedulerInterface):
         start = self.kv_cache_demotion_start_utilization
         stop = self.kv_cache_demotion_stop_utilization
         assert start is not None and stop is not None
+
+        if self._kv_cold_spill_required or any(
+            transition.previous_state is KVBlockState.WARM
+            and transition.new_state is KVBlockState.COLD
+            for transition in self._pending_kv_transitions.values()
+        ):
+            return []
 
         if self._kv_demotion_capacity_cooldown_steps_remaining > 0:
             self._kv_demotion_capacity_cooldown_steps_remaining -= 1
@@ -1577,6 +1615,144 @@ class Scheduler(SchedulerInterface):
         self._next_kv_transition_id += 1
         self._pending_kv_transitions[request.request_id] = transition
         return transition
+
+    def _remember_demoted_blocks(
+        self,
+        request: Request,
+        transition: KVCacheStateTransition,
+    ) -> None:
+        keys = list(getattr(request, "hkv_demoted_block_keys", ()) or ())
+        seen = set(keys)
+        for group_idx, group in enumerate(transition.changed_blocks):
+            for block in group:
+                key = (group_idx, block.logical_block_index)
+                if key not in seen:
+                    keys.append(key)
+                    seen.add(key)
+        request.hkv_demoted_block_keys = keys
+
+    def _plan_recorded_tier_transition(
+        self,
+        request: Request,
+        new_state: KVBlockState,
+    ) -> KVCacheStateTransition | None:
+        """Plan WARM→COLD or COLD→WARM from blocks recorded at HOT→WARM."""
+        groups: dict[int, list[KVCacheBlockTransition]] = {}
+        for group_idx, logical_idx in request.hkv_demoted_block_keys:
+            groups.setdefault(group_idx, []).append(
+                KVCacheBlockTransition(
+                    logical_block_index=logical_idx,
+                    source_hot_block_id=0,
+                )
+            )
+        if len(groups) != 1 or 0 not in groups:
+            return None
+        transition = KVCacheStateTransition(
+            transition_id=self._next_kv_transition_id,
+            request_id=request.request_id,
+            previous_state=request.kv_cache_state,
+            new_state=new_state,
+            changed_blocks=(groups[0],),
+        )
+        self._next_kv_transition_id += 1
+        self._pending_kv_transitions[request.request_id] = transition
+        return transition
+
+    def _arm_demotion_capacity_backoff(self) -> None:
+        self._kv_demotion_capacity_failure_count += 1
+        cooldown_steps = _KV_DEMOTION_CAPACITY_INITIAL_COOLDOWN_STEPS
+        for _ in range(self._kv_demotion_capacity_failure_count - 1):
+            cooldown_steps = min(
+                cooldown_steps * 2,
+                _KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS,
+            )
+            if cooldown_steps == _KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS:
+                break
+        self._kv_demotion_capacity_cooldown_steps_remaining = cooldown_steps
+        self._kv_demotion_capacity_probe_required = True
+        self._kv_demotion_capacity_probe_transition_id = None
+
+    def _clear_demotion_capacity_backoff(self) -> None:
+        self._kv_demotion_capacity_failure_count = 0
+        self._kv_demotion_capacity_cooldown_steps_remaining = 0
+        self._kv_demotion_capacity_probe_required = False
+        self._kv_demotion_capacity_probe_transition_id = None
+
+    def _plan_cold_spills(self) -> list[KVCacheStateTransition]:
+        """Move the oldest idle WARM sessions to the host pool."""
+        if not self._kv_cold_spill_required:
+            return []
+        self._kv_cold_spill_required = False
+        batch_limit = self.kv_cache_idle_session_eviction_batch
+        if batch_limit <= 0 or self._hot_to_warm_demotion_in_flight():
+            self._arm_demotion_capacity_backoff()
+            return []
+
+        candidates = self._idle_warm_sessions()
+        transitions: list[KVCacheStateTransition] = []
+        for request in candidates:
+            transition = self._plan_recorded_tier_transition(
+                request,
+                KVBlockState.COLD,
+            )
+            if transition is None:
+                continue
+            transitions.append(transition)
+            if len(transitions) >= batch_limit:
+                break
+        if not transitions:
+            self._arm_demotion_capacity_backoff()
+        return transitions
+
+    def _idle_warm_sessions(self) -> list[Request]:
+        """Oldest resumable WARM sessions waiting for their next input."""
+        candidates = [
+            request
+            for request in self.requests.values()
+            if request.resumable
+            and request.status is RequestStatus.WAITING_FOR_STREAMING_REQ
+            and request.kv_cache_state is KVBlockState.WARM
+            and request.request_id not in self._pending_kv_transitions
+            and request.request_id not in self._pending_finish_requests
+        ]
+        candidates.sort(
+            key=lambda request: (
+                request.last_activity_time,
+                request.arrival_time,
+                request.request_id,
+            )
+        )
+        return candidates
+
+    def _plan_cold_restores(self) -> list[KVCacheStateTransition]:
+        """Copy resumed COLD sessions back to WARM before they run."""
+        transitions: list[KVCacheStateTransition] = []
+        seen: set[str] = set()
+        for queue in (self.waiting, self.skipped_waiting):
+            for request in queue:
+                if request.request_id in seen:
+                    continue
+                seen.add(request.request_id)
+                if (
+                    request.kv_cache_state is not KVBlockState.COLD
+                    or request.status is not RequestStatus.WAITING
+                    or request.request_id in self._pending_kv_transitions
+                    or request.request_id in self._pending_finish_requests
+                ):
+                    continue
+                transition = self._plan_recorded_tier_transition(
+                    request,
+                    KVBlockState.WARM,
+                )
+                if transition is None:
+                    logger.warning(
+                        "COLD session %s has no recorded demoted blocks; "
+                        "restore was not scheduled",
+                        request.request_id,
+                    )
+                    continue
+                transitions.append(transition)
+        return transitions
 
     def _make_cached_request_data(
         self,
@@ -1846,6 +2022,9 @@ class Scheduler(SchedulerInterface):
         seen_transition_ids: set[int] = set()
         pressure_capacity_failure = False
         warm_pool_full = False
+        cold_spill_succeeded = False
+        cold_host_full = False
+        restore_needs_spill = False
         for expected, actual in zip(expected_transitions, actual_results, strict=True):
             if not isinstance(actual, KVCacheTransitionResult):
                 raise TypeError(
@@ -1884,13 +2063,27 @@ class Scheduler(SchedulerInterface):
                 self.kv_cache_manager.commit_request_kv_transition(expected)
                 request = self.requests.get(expected.request_id)
                 if request is not None:
+                    if (
+                        expected.previous_state is KVBlockState.HOT
+                        and expected.new_state is KVBlockState.WARM
+                    ):
+                        self._remember_demoted_blocks(request, expected)
                     request.kv_cache_state = expected.new_state
+                    if (
+                        expected.previous_state is KVBlockState.COLD
+                        and expected.new_state is KVBlockState.WARM
+                        and request.status
+                        is not RequestStatus.WAITING_FOR_STREAMING_REQ
+                    ):
+                        request.kv_cache_state = KVBlockState.HOT
+                if (
+                    expected.previous_state is KVBlockState.WARM
+                    and expected.new_state is KVBlockState.COLD
+                ):
+                    cold_spill_succeeded = True
                 del self._pending_kv_transitions[expected.request_id]
                 if expected.transition_id == probe_transition_id:
-                    self._kv_demotion_capacity_failure_count = 0
-                    self._kv_demotion_capacity_cooldown_steps_remaining = 0
-                    self._kv_demotion_capacity_probe_required = False
-                    self._kv_demotion_capacity_probe_transition_id = None
+                    self._clear_demotion_capacity_backoff()
             elif actual.status in (
                 KVCacheTransitionStatus.RETRYABLE_CAPACITY,
                 KVCacheTransitionStatus.STALE_VALIDATION,
@@ -1925,6 +2118,21 @@ class Scheduler(SchedulerInterface):
                 elif stale_probe:
                     self._kv_demotion_capacity_probe_required = True
                     self._kv_demotion_capacity_probe_transition_id = None
+                if (
+                    actual.status is KVCacheTransitionStatus.RETRYABLE_CAPACITY
+                    and expected.previous_state is KVBlockState.WARM
+                    and expected.new_state is KVBlockState.COLD
+                    and _cold_pool_reported_empty(actual.error_message)
+                ):
+                    cold_host_full = True
+                if (
+                    actual.status is KVCacheTransitionStatus.RETRYABLE_CAPACITY
+                    and expected.previous_state is KVBlockState.COLD
+                    and expected.new_state is KVBlockState.WARM
+                    and _warm_pool_reported_empty(actual.error_message)
+                    and hkv_cold_pool_blocks() > 0
+                ):
+                    restore_needs_spill = True
             else:
                 raise ValueError(f"Unexpected KV transition status: {actual.status}")
 
@@ -1945,7 +2153,9 @@ class Scheduler(SchedulerInterface):
             # Process queued streaming update if one arrived while pending.
             # A missing request is treated like an empty queue.
             streaming_queue = (
-                request.streaming_queue if request is not None else None
+                getattr(request, "streaming_queue", None)
+                if request is not None
+                else None
             )
             if streaming_queue:
                 update = streaming_queue.popleft()
@@ -1956,31 +2166,41 @@ class Scheduler(SchedulerInterface):
                         [request.request_id], RequestStatus.FINISHED_ABORTED
                     )
 
+        if (
+            pressure_capacity_failure
+            and warm_pool_full
+            and hkv_cold_pool_blocks() > 0
+        ):
+            # Keep the session. The next step copies its INT8 slots to
+            # pinned host memory and frees the GPU WARM slots.
+            self._kv_cold_spill_required = True
+            self._clear_demotion_capacity_backoff()
+            pressure_capacity_failure = False
+            warm_pool_full = False
+
         if pressure_capacity_failure and warm_pool_full:
             # A real-time trace can leave more idle KV than the fixed WARM
             # pool. Backoff alone keeps HOT above the demotion line, and
             # running turns then cannot allocate. Aborting idle WARM
             # sessions frees slots so the next step can demote or decode.
             if self._evict_idle_warm_sessions_when_pool_full():
-                self._kv_demotion_capacity_failure_count = 0
-                self._kv_demotion_capacity_cooldown_steps_remaining = 0
-                self._kv_demotion_capacity_probe_required = False
-                self._kv_demotion_capacity_probe_transition_id = None
+                self._clear_demotion_capacity_backoff()
                 pressure_capacity_failure = False
 
+        if cold_host_full:
+            aborted = self._evict_idle_warm_sessions_when_pool_full()
+            if aborted or cold_spill_succeeded:
+                self._clear_demotion_capacity_backoff()
+            else:
+                self._arm_demotion_capacity_backoff()
+        elif cold_spill_succeeded:
+            self._clear_demotion_capacity_backoff()
+
+        if restore_needs_spill:
+            self._kv_cold_spill_required = True
+
         if pressure_capacity_failure:
-            self._kv_demotion_capacity_failure_count += 1
-            cooldown_steps = _KV_DEMOTION_CAPACITY_INITIAL_COOLDOWN_STEPS
-            for _ in range(self._kv_demotion_capacity_failure_count - 1):
-                cooldown_steps = min(
-                    cooldown_steps * 2,
-                    _KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS,
-                )
-                if cooldown_steps == _KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS:
-                    break
-            self._kv_demotion_capacity_cooldown_steps_remaining = cooldown_steps
-            self._kv_demotion_capacity_probe_required = True
-            self._kv_demotion_capacity_probe_transition_id = None
+            self._arm_demotion_capacity_backoff()
 
     def update_from_output(
         self,
@@ -2712,23 +2932,7 @@ class Scheduler(SchedulerInterface):
         if self._hot_to_warm_demotion_in_flight():
             return False
 
-        candidates = [
-            request
-            for request in self.requests.values()
-            if request.resumable
-            and request.status is RequestStatus.WAITING_FOR_STREAMING_REQ
-            and request.kv_cache_state is KVBlockState.WARM
-            and request.request_id not in self._pending_kv_transitions
-            and request.request_id not in self._pending_finish_requests
-        ]
-        candidates.sort(
-            key=lambda request: (
-                request.last_activity_time,
-                request.arrival_time,
-                request.request_id,
-            )
-        )
-        chosen = candidates[:batch_limit]
+        chosen = self._idle_warm_sessions()[:batch_limit]
         if not chosen:
             return False
 

@@ -7,7 +7,12 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from vllm.logger import init_logger
 from vllm.v1.kv_cache_state import KVCacheBlockTransition
+
+logger = init_logger(__name__)
+
+_HKV_COLD_POOL_BLOCKS_ENV = "HKV_COLD_POOL_BLOCKS"
 
 
 class HKVWarmAllocatorError(RuntimeError):
@@ -32,6 +37,19 @@ class HKVWarmStaleValidationError(HKVWarmAllocatorError):
 
 def is_hkv_multi_block_warm_migration_enabled() -> bool:
     return os.getenv("HKV_ENABLE_MULTI_BLOCK_WARM_MIGRATION") == "1"
+
+
+def hkv_cold_pool_blocks() -> int:
+    """Host slots for COLD copy-back. ``0`` leaves the tier disabled."""
+    raw = os.getenv(_HKV_COLD_POOL_BLOCKS_ENV, "0").strip()
+    if raw == "":
+        return 0
+    if not raw.isdigit():
+        raise ValueError(
+            f"{_HKV_COLD_POOL_BLOCKS_ENV} must be a non-negative integer; "
+            f"got {raw!r}"
+        )
+    return int(raw)
 
 
 HKVWarmLogicalKey = tuple[str, int, int]
@@ -59,16 +77,24 @@ class HKVWarmResidency:
     temporary_shadow_hot_block_id: int
 
 
+@dataclass(frozen=True, slots=True)
+class HKVColdResidency:
+    """One logical block stored in the pinned host pool."""
+
+    cold_slot_id: int
+
+
 class HKVWarmSlotAllocator:
     """Deterministic transactional allocator for WARM KV-cache slots."""
 
-    def __init__(self, capacity: int) -> None:
+    def __init__(self, capacity: int, *, slot_kind: str = "WARM") -> None:
         if not isinstance(capacity, int) or isinstance(capacity, bool):
             raise TypeError("capacity must be an integer")
         if capacity <= 0:
             raise ValueError("capacity must be greater than zero")
 
         self.capacity = capacity
+        self.slot_kind = slot_kind
         self._allocator_token = object()
         self._next_reservation_id = 0
         self._active_reservation: HKVWarmReservation | None = None
@@ -120,7 +146,7 @@ class HKVWarmSlotAllocator:
 
         if len(new_keys) > self.num_free_slots:
             raise HKVWarmCapacityError(
-                f"cannot reserve {len(new_keys)} new WARM slots with "
+                f"cannot reserve {len(new_keys)} new {self.slot_kind} slots with "
                 f"only {self.num_free_slots} available"
             )
 
@@ -293,6 +319,9 @@ class HKVWarmMigrationManager:
         self.device = device
         self.warm_residency: dict[tuple[str, int, int], HKVWarmResidency] = {}
         self.warm_residency_revision = 0
+        self.cold_allocator: HKVWarmSlotAllocator | None = None
+        self.cold_kv_caches: dict[str, Any] = {}
+        self.cold_residency: dict[tuple[str, int, int], HKVColdResidency] = {}
 
     def migrate(
         self,
@@ -406,19 +435,195 @@ class HKVWarmMigrationManager:
         self.warm_residency_revision += 1
         return True
 
-    def release_request(self, request_id: str) -> tuple[int, ...]:
-        """Invalidate and release all WARM mappings owned by a request."""
-        request_entries = [
-            (key, entry)
-            for key, entry in self.warm_residency.items()
-            if key[0] == request_id
-        ]
-        if not request_entries:
-            return ()
-        released_slots = self.allocator.release_keys(
-            key for key, _ in request_entries
-        )
-        for key, _ in request_entries:
-            del self.warm_residency[key]
+    def spill_request_to_cold(
+        self,
+        request_id: str,
+        changed_blocks: Sequence[Sequence[KVCacheBlockTransition]],
+    ) -> bool:
+        """Copy INT8 WARM slots to pinned host memory and free the GPU slots.
+
+        Does not read HOT. Those block ids may already have been reused.
+        Returns True when a new copy ran.
+        """
+        return self._transfer_residency(request_id, changed_blocks, to_cold=True)
+
+    def restore_request_from_cold(
+        self,
+        request_id: str,
+        changed_blocks: Sequence[Sequence[KVCacheBlockTransition]],
+    ) -> bool:
+        """Copy pinned slots back into free WARM slots.
+
+        Returns True when a new copy ran. The host copy stays put when the
+        WARM pool cannot take the session.
+        """
+        return self._transfer_residency(request_id, changed_blocks, to_cold=False)
+
+    def _transfer_residency(
+        self,
+        request_id: str,
+        changed_blocks: Sequence[Sequence[KVCacheBlockTransition]],
+        *,
+        to_cold: bool,
+    ) -> bool:
+        keys = self._planned_logical_keys(request_id, changed_blocks)
+        planned = set(keys)
+        source = self.warm_residency if to_cold else self.cold_residency
+        dest = self.cold_residency if to_cold else self.warm_residency
+        source_keys = self._keys_for_request(source, request_id)
+        dest_keys = self._keys_for_request(dest, request_id)
+        if planned == dest_keys and not source_keys:
+            return False
+        if planned != source_keys or dest_keys:
+            tier = "WARM" if to_cold else "COLD"
+            raise HKVWarmStaleValidationError(
+                f"{tier} residency for {request_id} does not match the plan"
+            )
+        if to_cold:
+            self._ensure_cold_pool()
+        dest_allocator = self.cold_allocator if to_cold else self.allocator
+        source_allocator = self.allocator if to_cold else self.cold_allocator
+        if dest_allocator is None or source_allocator is None:
+            raise HKVWarmStaleValidationError(
+                f"residency for {request_id} does not match the plan"
+            )
+
+        reservation = dest_allocator.reserve_many(keys)
+        mappings = dict(reservation.mappings)
+        try:
+            from vllm.v1.worker.gpu.attn_utils import copy_hkv_kv_slots
+
+            copy_hkv_kv_slots(
+                src_kv_caches=(
+                    self.warm_kv_caches if to_cold else self.cold_kv_caches
+                ),
+                dst_kv_caches=(
+                    self.cold_kv_caches if to_cold else self.warm_kv_caches
+                ),
+                src_slot_ids=tuple(self._slot_of(source[key]) for key in keys),
+                dst_slot_ids=tuple(mappings[key] for key in keys),
+            )
+            self._synchronize_device()
+        except Exception:
+            dest_allocator.rollback(reservation)
+            raise
+        dest_allocator.commit(reservation)
+        source_allocator.release_keys(keys)
+        for key in keys:
+            slot = mappings[key]
+            del source[key]
+            if to_cold:
+                dest[key] = HKVColdResidency(cold_slot_id=slot)
+            else:
+                dest[key] = HKVWarmResidency(
+                    warm_slot_id=slot,
+                    temporary_shadow_hot_block_id=0,
+                )
         self.warm_residency_revision += 1
+        return True
+
+    def release_request(self, request_id: str) -> tuple[int, ...]:
+        """Invalidate and release WARM and COLD mappings owned by a request."""
+        warm_keys = [
+            key for key in self.warm_residency if key[0] == request_id
+        ]
+        cold_keys = [
+            key for key in self.cold_residency if key[0] == request_id
+        ]
+        if not warm_keys and not cold_keys:
+            return ()
+        released_slots: tuple[int, ...] = ()
+        if warm_keys:
+            released_slots = self.allocator.release_keys(warm_keys)
+            for key in warm_keys:
+                del self.warm_residency[key]
+            self.warm_residency_revision += 1
+        if cold_keys and self.cold_allocator is not None:
+            self.cold_allocator.release_keys(cold_keys)
+            for key in cold_keys:
+                del self.cold_residency[key]
         return released_slots
+
+    def _ensure_cold_pool(self) -> None:
+        """Allocate the pinned host pool once, on the first spill."""
+        if self.cold_allocator is not None:
+            return
+        capacity = hkv_cold_pool_blocks()
+        if capacity <= 0:
+            raise HKVWarmCapacityError(
+                "cannot reserve COLD slots because HKV_COLD_POOL_BLOCKS is 0"
+            )
+        import torch
+
+        pin_memory = torch.cuda.is_available()
+        cold_caches: dict[str, Any] = {}
+        shared: dict[int, Any] = {}
+        for layer_name, warm_cache in self.warm_kv_caches.items():
+            storage_ptr = warm_cache.untyped_storage().data_ptr()
+            existing = shared.get(storage_ptr)
+            if existing is not None:
+                cold_caches[layer_name] = existing
+                continue
+            host_cache = torch.empty(
+                (capacity, *warm_cache.shape[1:]),
+                dtype=warm_cache.dtype,
+                device="cpu",
+                pin_memory=pin_memory,
+            )
+            shared[storage_ptr] = host_cache
+            cold_caches[layer_name] = host_cache
+        if not cold_caches:
+            raise HKVWarmCapacityError(
+                "cannot reserve COLD slots without a physical WARM pool"
+            )
+        self.cold_kv_caches = cold_caches
+        self.cold_allocator = HKVWarmSlotAllocator(capacity, slot_kind="COLD")
+        logger.info(
+            "Allocated pinned HKV COLD pool with %d blocks",
+            capacity,
+        )
+
+    def _synchronize_device(self) -> None:
+        """Fence the current stream before a freed GPU slot can be reused."""
+        import torch
+
+        device = (
+            self.device
+            if isinstance(self.device, torch.device)
+            else torch.device(self.device)
+        )
+        if device.type == "cuda" and torch.cuda.is_available():
+            torch.cuda.current_stream(device).synchronize()
+
+    def _planned_logical_keys(
+        self,
+        request_id: str,
+        changed_blocks: Sequence[Sequence[KVCacheBlockTransition]],
+    ) -> tuple[HKVWarmLogicalKey, ...]:
+        keys: list[HKVWarmLogicalKey] = []
+        for group_idx, group in enumerate(changed_blocks):
+            for block in group:
+                if not isinstance(block, KVCacheBlockTransition):
+                    raise TypeError("invalid KV-cache block transition")
+                key = (request_id, group_idx, block.logical_block_index)
+                if key in keys:
+                    raise ValueError(f"duplicate logical key {key!r}")
+                keys.append(key)
+        if not keys:
+            raise HKVWarmStaleValidationError(
+                f"request {request_id} cold transition has no blocks"
+            )
+        return tuple(keys)
+
+    @staticmethod
+    def _slot_of(entry: HKVWarmResidency | HKVColdResidency) -> int:
+        if isinstance(entry, HKVColdResidency):
+            return entry.cold_slot_id
+        return entry.warm_slot_id
+
+    @staticmethod
+    def _keys_for_request(
+        residency: dict[HKVWarmLogicalKey, Any],
+        request_id: str,
+    ) -> set[HKVWarmLogicalKey]:
+        return {key for key in residency if key[0] == request_id}
