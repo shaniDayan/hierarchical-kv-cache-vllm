@@ -25,6 +25,7 @@ logger = init_logger(__name__)
 # kv_cache_cold_idle_threshold_seconds: idle time before a session becomes COLD.
 # kv_cache_demotion_start_utilization: HOT usage where pressure demotion starts.
 # kv_cache_demotion_stop_utilization: projected HOT usage where demotion stops.
+# kv_cache_hot_recency_window_blocks: last complete blocks kept HOT on demotion.
 # kv_cache_idle_session_eviction_batch: idle sessions aborted per admission miss.
 # __post_init__: require both idle thresholds or both demotion bounds, and when
 #     either is set, require the HOT/WARM flags and HKV_WARM_POOL_BLOCKS > 0.
@@ -188,6 +189,14 @@ class SchedulerConfig:
 
     kv_cache_demotion_stop_utilization: float | None = None
     """Projected HOT utilization at which pressure-driven demotion stops."""
+
+    kv_cache_hot_recency_window_blocks: int = Field(default=0, ge=0)
+    """Complete blocks kept HOT at the end of a session during demotion.
+
+    ``0`` demotes every complete private block. A positive value leaves
+    that many most recent complete blocks in FP16 and demotes only older
+    complete blocks. The incomplete tail is kept HOT either way.
+    """
 
     kv_cache_idle_session_eviction_batch: int = Field(default=8, ge=0)
     """Max idle resumable sessions finished per waiting-admission failure.

@@ -595,15 +595,19 @@ class KVCacheManager:
         state: KVBlockState,
         *,
         num_computed_tokens: int | None = None,
+        keep_last_complete_blocks: int = 0,
     ) -> tuple[list[KVCacheBlockTransition], ...]:
         """Plan a request-level state transition without mutating metadata.
 
         Shared blocks are kept HOT but excluded from the returned request-level
         transition payload. When a computed-token boundary is supplied,
-        demotion applies only to complete blocks.
+        demotion applies only to complete blocks, and the last
+        ``keep_last_complete_blocks`` of those stay HOT.
         """
         if num_computed_tokens is not None and num_computed_tokens < 0:
             raise ValueError("num_computed_tokens must be non-negative")
+        if keep_last_complete_blocks < 0:
+            raise ValueError("keep_last_complete_blocks must be non-negative")
 
         changed_blocks: list[list[KVCacheBlockTransition]] = []
         request_blocks = self.get_blocks(request_id).blocks
@@ -614,6 +618,13 @@ class KVCacheManager:
                 if num_computed_tokens is not None
                 else None
             )
+            recency_start = None
+            if (
+                state is not KVBlockState.HOT
+                and num_complete_blocks is not None
+                and keep_last_complete_blocks > 0
+            ):
+                recency_start = num_complete_blocks - keep_last_complete_blocks
             for block_index, block in enumerate(group):
                 if block.is_null or block.ref_cnt == 0:
                     continue
@@ -626,6 +637,9 @@ class KVCacheManager:
                     and num_complete_blocks is not None
                     and block_index >= num_complete_blocks
                 ):
+                    continue
+
+                if recency_start is not None and block_index >= recency_start:
                     continue
 
                 if block.hierarchy_state is state:
@@ -712,12 +726,14 @@ class KVCacheManager:
         state: KVBlockState,
         *,
         num_computed_tokens: int | None = None,
+        keep_last_complete_blocks: int = 0,
     ) -> tuple[list[KVCacheBlockTransition], ...]:
         """Apply a request-level state and return changed private blocks."""
         planned = self.plan_request_kv_state(
             request_id,
             state,
             num_computed_tokens=num_computed_tokens,
+            keep_last_complete_blocks=keep_last_complete_blocks,
         )
         request_blocks = self.get_blocks(request_id).blocks
         for group, block_size in zip(request_blocks, self.block_sizes, strict=True):

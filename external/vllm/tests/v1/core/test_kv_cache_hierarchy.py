@@ -71,19 +71,24 @@ def test_apply_request_state_private_shared_and_idempotent():
 
 
 @pytest.mark.parametrize(
-    ("block_sizes", "num_computed_tokens", "expected"),
+    ("block_sizes", "num_computed_tokens", "keep_last", "expected"),
     [
-        ((4,), 0, ([],)),
-        ((4,), 3, ([],)),
-        ((4,), 4, ([(0, 0)],)),
-        ((4,), 5, ([(0, 0)],)),
-        ((4,), 8, ([(0, 0), (1, 1)],)),
-        ((4, 8), 8, ([(0, 0), (1, 1)], [(0, 10)])),
+        ((4,), 0, 0, ([],)),
+        ((4,), 3, 0, ([],)),
+        ((4,), 4, 0, ([(0, 0)],)),
+        ((4,), 5, 0, ([(0, 0)],)),
+        ((4,), 8, 0, ([(0, 0), (1, 1)],)),
+        ((4, 8), 8, 0, ([(0, 0), (1, 1)], [(0, 10)])),
+        ((4,), 8, 1, ([(0, 0)],)),
+        ((4,), 8, 2, ([],)),
+        ((4,), 8, 4, ([],)),
+        ((4, 8), 8, 1, ([(0, 0)], [])),
     ],
 )
 def test_apply_demotion_uses_complete_blocks_per_group(
     block_sizes: tuple[int, ...],
     num_computed_tokens: int,
+    keep_last: int,
     expected: tuple[list[tuple[int, int]], ...],
 ):
     groups = tuple(
@@ -96,6 +101,7 @@ def test_apply_demotion_uses_complete_blocks_per_group(
         "request",
         KVBlockState.COLD,
         num_computed_tokens=num_computed_tokens,
+        keep_last_complete_blocks=keep_last,
     )
 
     expected_transitions = tuple(

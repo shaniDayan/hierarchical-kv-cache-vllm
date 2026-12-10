@@ -136,6 +136,9 @@ class Scheduler(SchedulerInterface):
         self.kv_cache_demotion_stop_utilization = (
             self.scheduler_config.kv_cache_demotion_stop_utilization
         )
+        self.kv_cache_hot_recency_window_blocks = (
+            self.scheduler_config.kv_cache_hot_recency_window_blocks
+        )
         self.kv_cache_idle_session_eviction_batch = (
             self.scheduler_config.kv_cache_idle_session_eviction_batch
         )
@@ -1563,6 +1566,7 @@ class Scheduler(SchedulerInterface):
             request.request_id,
             new_state,
             num_computed_tokens=request.num_computed_tokens,
+            keep_last_complete_blocks=self.kv_cache_hot_recency_window_blocks,
         )
         if not any(changed_blocks):
             return None

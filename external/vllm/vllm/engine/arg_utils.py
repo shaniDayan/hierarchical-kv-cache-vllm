@@ -620,6 +620,9 @@ class EngineArgs:
     kv_cache_demotion_stop_utilization: float | None = (
         SchedulerConfig.kv_cache_demotion_stop_utilization
     )
+    kv_cache_hot_recency_window_blocks: int = get_field(
+        SchedulerConfig, "kv_cache_hot_recency_window_blocks"
+    )
     kv_cache_idle_session_eviction_batch: int = get_field(
         SchedulerConfig, "kv_cache_idle_session_eviction_batch"
     )
@@ -1470,6 +1473,10 @@ class EngineArgs:
             **scheduler_kwargs["kv_cache_demotion_stop_utilization"],
         )
         scheduler_group.add_argument(
+            "--kv-cache-hot-recency-window-blocks",
+            **scheduler_kwargs["kv_cache_hot_recency_window_blocks"],
+        )
+        scheduler_group.add_argument(
             "--kv-cache-idle-session-eviction-batch",
             **scheduler_kwargs["kv_cache_idle_session_eviction_batch"],
         )
@@ -2177,6 +2184,9 @@ class EngineArgs:
             ),
             kv_cache_demotion_stop_utilization=(
                 self.kv_cache_demotion_stop_utilization
+            ),
+            kv_cache_hot_recency_window_blocks=(
+                self.kv_cache_hot_recency_window_blocks
             ),
             kv_cache_idle_session_eviction_batch=(
                 self.kv_cache_idle_session_eviction_batch
