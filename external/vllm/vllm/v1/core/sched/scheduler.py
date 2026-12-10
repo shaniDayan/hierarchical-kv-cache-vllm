@@ -92,13 +92,21 @@ _KV_STATE_COLDNESS = {
 _KV_DEMOTION_CAPACITY_INITIAL_COOLDOWN_STEPS = 1
 _KV_DEMOTION_CAPACITY_MAX_COOLDOWN_STEPS = 16
 
+
+def _warm_pool_reported_empty(error_message: str | None) -> bool:
+    """True when the worker refused a move because zero WARM slots remain."""
+    return error_message is not None and "only 0 available" in error_message
+
 # schedule: admit, preempt, and maintain idle KV sessions for one step.
 # _classify_idle_kv_sessions: time-based idle tiers, or pressure demotion.
 # _demote_kv_sessions_under_pressure: HOT->WARM when HOT utilization is high.
 # _plan_kv_state_transition: record a pending tier move and its blocks.
-# _validate_kv_cache_transition_results: commit a move or back off on failure.
+# _validate_kv_cache_transition_results: commit a move, or when WARM is full
+#     abort oldest idle WARM sessions; otherwise back off.
 # _evict_idle_sessions_for_admission: abort oldest idle sessions to free HOT.
 #     WARM-backed idle sessions stay eligible after their HOT blocks are gone.
+# _evict_idle_warm_sessions_when_pool_full: abort oldest idle WARM sessions
+#     when a pressure demotion finds zero free WARM slots.
 # _free_request, _free_blocks, _free_request_blocks, _drain_deferred_frees:
 #     return KV blocks now, or defer while a GPU write may still be in flight.
 
@@ -1837,6 +1845,7 @@ class Scheduler(SchedulerInterface):
 
         seen_transition_ids: set[int] = set()
         pressure_capacity_failure = False
+        warm_pool_full = False
         for expected, actual in zip(expected_transitions, actual_results, strict=True):
             if not isinstance(actual, KVCacheTransitionResult):
                 raise TypeError(
@@ -1911,6 +1920,8 @@ class Scheduler(SchedulerInterface):
                 )
                 if capacity_retry:
                     pressure_capacity_failure = True
+                    if _warm_pool_reported_empty(actual.error_message):
+                        warm_pool_full = True
                 elif stale_probe:
                     self._kv_demotion_capacity_probe_required = True
                     self._kv_demotion_capacity_probe_transition_id = None
@@ -1944,6 +1955,18 @@ class Scheduler(SchedulerInterface):
                     self.finish_requests(
                         [request.request_id], RequestStatus.FINISHED_ABORTED
                     )
+
+        if pressure_capacity_failure and warm_pool_full:
+            # A real-time trace can leave more idle KV than the fixed WARM
+            # pool. Backoff alone keeps HOT above the demotion line, and
+            # running turns then cannot allocate. Aborting idle WARM
+            # sessions frees slots so the next step can demote or decode.
+            if self._evict_idle_warm_sessions_when_pool_full():
+                self._kv_demotion_capacity_failure_count = 0
+                self._kv_demotion_capacity_cooldown_steps_remaining = 0
+                self._kv_demotion_capacity_probe_required = False
+                self._kv_demotion_capacity_probe_transition_id = None
+                pressure_capacity_failure = False
 
         if pressure_capacity_failure:
             self._kv_demotion_capacity_failure_count += 1
@@ -2669,6 +2692,61 @@ class Scheduler(SchedulerInterface):
                     "for waiting request %s",
                     request.request_id,
                     waiting_request.request_id,
+                )
+        return bool(finished_ids)
+
+    def _evict_idle_warm_sessions_when_pool_full(self) -> bool:
+        """Abort oldest idle WARM sessions so a full pool can accept a move.
+
+        Same idle rule as admission eviction: resumable sessions waiting for
+        their next input, not running requests, and not a session with a
+        transition still in flight. The batch cap is
+        ``kv_cache_idle_session_eviction_batch``. ``finish_requests`` frees
+        any HOT blocks still held and publishes the id so the worker
+        releases the WARM slots. Returns True when at least one session
+        was aborted.
+        """
+        batch_limit = self.kv_cache_idle_session_eviction_batch
+        if batch_limit <= 0:
+            return False
+        if self._hot_to_warm_demotion_in_flight():
+            return False
+
+        candidates = [
+            request
+            for request in self.requests.values()
+            if request.resumable
+            and request.status is RequestStatus.WAITING_FOR_STREAMING_REQ
+            and request.kv_cache_state is KVBlockState.WARM
+            and request.request_id not in self._pending_kv_transitions
+            and request.request_id not in self._pending_finish_requests
+        ]
+        candidates.sort(
+            key=lambda request: (
+                request.last_activity_time,
+                request.arrival_time,
+                request.request_id,
+            )
+        )
+        chosen = candidates[:batch_limit]
+        if not chosen:
+            return False
+
+        self.waiting.remove_requests(chosen)
+        self.skipped_waiting.remove_requests(chosen)
+        finished = self.finish_requests(
+            [request.request_id for request in chosen],
+            RequestStatus.FINISHED_ABORTED,
+        )
+        self._idle_eviction_outputs.extend(
+            (client_index, request_id) for request_id, client_index in finished
+        )
+        finished_ids = {request_id for request_id, _ in finished}
+        for request in chosen:
+            if request.request_id in finished_ids:
+                logger.info(
+                    "Evicted idle WARM session %s: WARM pool has no free slots",
+                    request.request_id,
                 )
         return bool(finished_ids)
 

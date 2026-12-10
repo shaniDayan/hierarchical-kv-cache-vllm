@@ -1657,6 +1657,8 @@ def build_engine_args_kwargs(args: argparse.Namespace) -> dict[str, Any]:
         "model": args.model,
         "dtype": MODEL_DTYPE,
         "enforce_eager": True,
+        # Off so an already-queued decode cannot replace finish_reason=stop with None.
+        "async_scheduling": False,
         "enable_prefix_caching": False,
         "seed": args.seed,
         "max_model_len": args.max_model_len,

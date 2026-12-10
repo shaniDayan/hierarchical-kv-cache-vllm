@@ -6,7 +6,6 @@ construction, extraction, pairing, and capacity preflight.
 
 from __future__ import annotations
 
-import ast
 import hashlib
 import json
 import math
@@ -139,15 +138,30 @@ def load_gsm8k_jsonl(path: Path) -> list[dict[str, Any]]:
     return records
 
 
-def get_answer_value(answer_str: str) -> int:
-    """Extract the last integer from a GSM8K-style answer string."""
+# Number after ####, or the last number if that marker is absent.
+# "2", "2.0", and "2.00" all become 2.0 so they compare equal to gold 2.
+_ANSWER_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+
+
+def get_answer_value(answer_str: str) -> float | int:
+    """Extract a numeric answer. ``2``, ``2.0``, and ``2.00`` all become 2.0.
+
+    The number after the last ``####`` wins. Without that marker, the last
+    number in the string is used. ``INVALID_ANSWER`` means extraction failed.
+    """
     answer_str = answer_str.replace(",", "")
-    numbers = re.findall(r"\d+", answer_str)
-    if len(numbers) < 1:
+    if "####" in answer_str:
+        tail = answer_str.rsplit("####", maxsplit=1)[-1]
+        numbers = _ANSWER_NUMBER.findall(tail)
+        token = numbers[0] if numbers else None
+    else:
+        numbers = _ANSWER_NUMBER.findall(answer_str)
+        token = numbers[-1] if numbers else None
+    if token is None:
         return INVALID_ANSWER
     try:
-        return ast.literal_eval(numbers[-1])
-    except (SyntaxError, ValueError):
+        return float(token)
+    except ValueError:
         return INVALID_ANSWER
 
 
@@ -505,7 +519,10 @@ def mixed_exclusion_reason(
     return None
 
 
-def score_generated_text(text: str, gold_value: int) -> tuple[int, bool, bool]:
+def score_generated_text(
+    text: str, gold_value: int | float
+) -> tuple[float | int, bool, bool]:
+    """Numeric exact match. ``2.0`` equals gold ``2``."""
     extracted = get_answer_value(extract_final_response(text))
     parse_failure = extracted == INVALID_ANSWER
     exact_match = (not parse_failure) and extracted == gold_value

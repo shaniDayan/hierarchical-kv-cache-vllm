@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import statistics
 from pathlib import Path
 from typing import Any, Iterable, Sequence
 
@@ -293,6 +294,29 @@ def select_conversations(
     return ordered
 
 
+def apply_min_session_start_gap(
+    conversations: list[dict[str, Any]],
+    min_gap_seconds: float,
+) -> None:
+    """Raise later starts so consecutive conversations are at least ``min_gap`` apart.
+
+    Conversation 0 keeps its stored start. Each later start is raised in
+    memory when it would otherwise fall inside the floor. Turn
+    ``send_at_seconds`` stay relative to the conversation.
+    """
+    if min_gap_seconds < 0:
+        raise ValueError("min session start gap must be non-negative")
+    if min_gap_seconds == 0 or len(conversations) < 2:
+        return
+    previous = float(conversations[0]["conversation_start_seconds"])
+    for conversation in conversations[1:]:
+        start = float(conversation["conversation_start_seconds"])
+        if start < previous + min_gap_seconds:
+            start = previous + min_gap_seconds
+        conversation["conversation_start_seconds"] = start
+        previous = start
+
+
 def scheduled_send_seconds(
     conversation: dict[str, Any],
     turn: dict[str, Any],
@@ -379,13 +403,18 @@ def decode_token_ids(tokenizer: Any, token_ids: Sequence[int]) -> str:
 
 
 def score_completed_text(text: str, gold_value: int) -> dict[str, Any]:
+    """Score one finished closing turn. Equality is numeric (``2.0 == 2``)."""
     extracted, parse_failure, exact_match = score_generated_text(
         text, int(gold_value)
     )
+    absolute_error = None
+    if not parse_failure:
+        absolute_error = abs(float(extracted) - float(gold_value))
     return {
         "extracted_value": extracted,
         "parse_failure": parse_failure,
         "exact_match": exact_match,
+        "absolute_error": absolute_error,
     }
 
 
@@ -393,11 +422,32 @@ def accuracy_summary(session_scores: Sequence[dict[str, Any]]) -> dict[str, Any]
     """Exact-match rate over conversations that finished every turn.
 
     Evicted sessions that were recomputed and then finished are included.
-    Conversations that never finished are omitted from the denominator.
+    Conversations that never finished are omitted from the exact-match
+    denominator. Closeness uses only completed sessions that extracted a
+    number.
     """
     completed = [row for row in session_scores if row.get("completed")]
     exact = sum(1 for row in completed if row.get("exact_match"))
     parse_failures = sum(1 for row in completed if row.get("parse_failure"))
+    errors = [
+        float(row["absolute_error"])
+        for row in completed
+        if row.get("absolute_error") is not None
+    ]
+    if errors:
+        mean_absolute_error = sum(errors) / len(errors)
+        median_absolute_error = float(statistics.median(errors))
+        fraction_within_1 = (
+            sum(error <= 1 for error in errors) / len(errors)
+        )
+        fraction_within_0_1 = (
+            sum(error <= 0.1 for error in errors) / len(errors)
+        )
+    else:
+        mean_absolute_error = None
+        median_absolute_error = None
+        fraction_within_1 = None
+        fraction_within_0_1 = None
     return {
         "n_selected": len(session_scores),
         "n_completed_scored": len(completed),
@@ -406,6 +456,10 @@ def accuracy_summary(session_scores: Sequence[dict[str, Any]]) -> dict[str, Any]
         "accuracy_exact_match": (
             exact / len(completed) if completed else None
         ),
+        "mean_absolute_error": mean_absolute_error,
+        "median_absolute_error": median_absolute_error,
+        "fraction_within_1": fraction_within_1,
+        "fraction_within_0.1": fraction_within_0_1,
         "gold_field": GOLD_FIELD,
     }
 

@@ -1,12 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 
 import pytest
 
 from experiments.scripts.gsm8k_multiturn import (
     SCORING_TURN_KIND,
     accuracy_summary,
+    apply_min_session_start_gap,
     assign_relative_schedule,
     build_conversation_record,
     build_replay_turns,
@@ -16,7 +22,14 @@ from experiments.scripts.gsm8k_multiturn import (
     score_completed_text,
     select_conversations,
 )
-from experiments.scripts.run_gsm8k_multiturn_replay import DRY_RUN_CONVERSATIONS, parse_args
+from experiments.scripts.run_gsm8k_multiturn_replay import (
+    DRY_RUN_CONVERSATIONS,
+    parse_args,
+    plan_pressure_ballast,
+    pressure_ballast_summary,
+)
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class _Tokenizer:
@@ -96,6 +109,55 @@ def test_replay_turns_scale_time_and_keep_one_session():
     assert turns[-1].input_length > turns[0].input_length
 
 
+def test_decimal_text_matches_integer_gold_and_records_error():
+    # "#### 2.0" is the value 2, the same gold integer the dataset stores.
+    judged = score_completed_text("#### 2.0", 2)
+    assert judged["extracted_value"] == 2.0
+    assert judged["exact_match"] is True
+    assert judged["absolute_error"] == 0.0
+    assert score_completed_text("#### 2.00", 2)["exact_match"] is True
+    assert score_completed_text("#### 2", 2)["exact_match"] is True
+    off = score_completed_text("#### 2.5", 2)
+    assert off["exact_match"] is False
+    assert off["absolute_error"] == pytest.approx(0.5)
+    missed = score_completed_text("no number here", 2)
+    assert missed["parse_failure"] is True
+    assert missed["absolute_error"] is None
+    summary = accuracy_summary(
+        [
+            {
+                "completed": True,
+                "exact_match": True,
+                "parse_failure": False,
+                "absolute_error": 0.0,
+            },
+            {
+                "completed": True,
+                "exact_match": False,
+                "parse_failure": False,
+                "absolute_error": 0.5,
+            },
+            {
+                "completed": True,
+                "exact_match": False,
+                "parse_failure": True,
+                "absolute_error": None,
+            },
+            {
+                "completed": False,
+                "exact_match": False,
+                "parse_failure": True,
+                "absolute_error": None,
+            },
+        ]
+    )
+    assert summary["accuracy_exact_match"] == pytest.approx(1 / 3)
+    assert summary["mean_absolute_error"] == pytest.approx(0.25)
+    assert summary["median_absolute_error"] == pytest.approx(0.25)
+    assert summary["fraction_within_1"] == pytest.approx(1.0)
+    assert summary["fraction_within_0.1"] == pytest.approx(0.5)
+
+
 def test_exact_match_uses_completed_closing_text_only():
     assert score_completed_text("working\n#### 18", 18)["exact_match"] is True
     assert score_completed_text("#### 17", 18)["exact_match"] is False
@@ -126,11 +188,137 @@ def test_timed_jsonl_round_trip_and_dry_run_selection(tmp_path):
     assert "kind=scoring" in text
 
 
+def test_stdio_log_shows_on_the_terminal_and_appends_the_file(tmp_path):
+    log_path = tmp_path / "mixed_150.log"
+    log_path.write_text("earlier\n", encoding="utf-8")
+    code = textwrap.dedent(
+        """
+        import os
+        import sys
+        import time
+        from pathlib import Path
+
+        from experiments.scripts.run_gsm8k_multiturn_replay import start_stdio_log
+
+        start_stdio_log(Path(sys.argv[1]))
+        print("from-stdout", flush=True)
+        os.write(2, b"from-stderr\\n")
+        pid = os.fork()
+        if pid == 0:
+            os.write(1, b"from-child\\n")
+            os._exit(0)
+        os.waitpid(pid, 0)
+        time.sleep(0.2)
+        """
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = str(_REPO_ROOT)
+    completed = subprocess.run(
+        [sys.executable, "-c", code, str(log_path)],
+        check=True,
+        capture_output=True,
+        env=env,
+    )
+    text = log_path.read_text(encoding="utf-8")
+    assert text.startswith("earlier\n")
+    assert "appending stdout and stderr" in text
+    assert "from-stdout" in text
+    assert "from-stderr" in text
+    assert "from-child" in text
+    assert b"from-stdout" in completed.stdout
+    assert b"from-stderr" in completed.stdout + completed.stderr
+    assert b"from-child" in completed.stdout + completed.stderr
+
+
+def test_min_session_start_gap_spaces_starts_and_keeps_turn_offsets():
+    conversations = [
+        {
+            "conversation_start_seconds": 0.0,
+            "turns": [{"send_at_seconds": 0.0}, {"send_at_seconds": 111.0}],
+        },
+        {
+            "conversation_start_seconds": 0.2,
+            "turns": [{"send_at_seconds": 0.0}, {"send_at_seconds": 40.0}],
+        },
+        {
+            "conversation_start_seconds": 30.0,
+            "turns": [{"send_at_seconds": 0.0}, {"send_at_seconds": 12.5}],
+        },
+    ]
+    apply_min_session_start_gap(conversations, 15.0)
+    assert conversations[0]["conversation_start_seconds"] == 0.0
+    assert conversations[1]["conversation_start_seconds"] == 15.0
+    assert conversations[2]["conversation_start_seconds"] == 30.0
+    assert [turn["send_at_seconds"] for turn in conversations[1]["turns"]] == [
+        0.0,
+        40.0,
+    ]
+    assert scheduled_send_seconds(conversations[1], conversations[1]["turns"][1], 1.0) == 55.0
+    apply_min_session_start_gap(conversations, 0.0)
+    assert conversations[1]["conversation_start_seconds"] == 15.0
+
+
 def test_dry_run_parser_defaults_to_real_time():
     args = parse_args(["--dry-run"])
     assert args.dry_run is True
     assert args.time_scale == 1.0
+    assert args.min_session_start_gap == 0.0
+    assert args.pressure_ballast_sessions == 0
     assert DRY_RUN_CONVERSATIONS == 5
+
+
+def test_pressure_ballast_is_mixed_only_and_needs_a_budget():
+    with pytest.raises(SystemExit):
+        parse_args(
+            [
+                "--kv-mode",
+                "all-hot",
+                "--result-json",
+                "results/all-hot.json",
+                "--pressure-ballast-sessions",
+                "2",
+            ]
+        )
+    with pytest.raises(SystemExit):
+        parse_args(
+            [
+                "--kv-mode",
+                "mixed",
+                "--result-json",
+                "results/mixed.json",
+                "--warm-pool-blocks",
+                "1024",
+                "--demotion-start-utilization",
+                "0.70",
+                "--demotion-stop-utilization",
+                "0.55",
+                "--pressure-ballast-sessions",
+                "2",
+            ]
+        )
+
+
+def test_pressure_ballast_crosses_start_for_the_3_5gib_budget():
+    # 1517 HOT blocks with one null block. 0.70 of the remaining 1516 is
+    # 1062 blocks. Fifteen finished GSM8K sessions at the observed ~81
+    # generated tokens per turn occupy 524 blocks, so the fillers have to
+    # supply the crossing by themselves.
+    plan = plan_pressure_ballast(
+        usable_hot_blocks=1516,
+        demotion_start_utilization=0.70,
+        num_ballast_sessions=2,
+        max_model_len=9216,
+        max_num_seqs=2048,
+        evaluated_sessions=15,
+    )
+    assert plan["refusal_reasons"] == []
+    assert plan["demotion_start_hot_blocks"] == 1062
+    assert plan["estimated_peak_hot_blocks"] >= 1062
+    assert plan["max_request_tokens"] <= 9216
+    summary = pressure_ballast_summary(plan)
+    assert summary["num_sessions"] == 2
+    assert summary["required_ballast_blocks"] >= 1062
+    assert "prompt_token_ids" not in summary["requests"][0]
 
 
 def test_mixed_mode_requires_the_budget_flags():

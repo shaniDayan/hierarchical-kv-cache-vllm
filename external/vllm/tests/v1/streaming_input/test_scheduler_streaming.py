@@ -145,6 +145,7 @@ def _ack_transitions(
     scheduler: Scheduler,
     transitions: list[KVCacheStateTransition],
     status: KVCacheTransitionStatus,
+    error_message: str | None = None,
 ) -> None:
     scheduler_output = SchedulerOutput.make_empty()
     scheduler_output.kv_cache_state_transitions = transitions
@@ -152,7 +153,8 @@ def _ack_transitions(
         req_ids=[],
         req_id_to_index={},
         kv_cache_transition_results=[
-            transition.to_result(status) for transition in transitions
+            transition.to_result(status, error_message=error_message)
+            for transition in transitions
         ],
     )
     scheduler._validate_kv_cache_transition_results(
@@ -404,6 +406,69 @@ class TestStreamingScheduler(unittest.TestCase):
         assert scheduler._kv_demotion_capacity_cooldown_steps_remaining == 1
         assert scheduler._kv_demotion_capacity_probe_required
         assert scheduler._kv_demotion_capacity_probe_transition_id is None
+
+    def test_full_warm_pool_aborts_oldest_idle_warm_session(self):
+        scheduler, sessions = _create_full_pressure_scheduler(demotion_stop=0.5)
+        scheduler.kv_cache_idle_session_eviction_batch = 1
+        oldest_warm = sessions[0]
+        newer_warm = sessions[1]
+        oldest_warm.kv_cache_state = KVBlockState.WARM
+        newer_warm.kv_cache_state = KVBlockState.WARM
+        running = DummyRequest(
+            request_id="running",
+            prompt_token_ids=list(range(16)),
+            arrival_time=0.0,
+        )
+        scheduler.add_request(running)
+        assert scheduler.kv_cache_manager.allocate_slots(running, 16) is not None
+        running.num_computed_tokens = 16
+        running.status = RequestStatus.RUNNING
+        running.last_activity_time = -1.0
+        scheduler.waiting.remove_requests([running])
+        scheduler.running.append(running)
+
+        transitions = scheduler._classify_idle_kv_sessions()
+        assert oldest_warm.request_id not in [
+            transition.request_id for transition in transitions
+        ]
+        _ack_transitions(
+            scheduler,
+            transitions,
+            KVCacheTransitionStatus.RETRYABLE_CAPACITY,
+            error_message=(
+                "cannot reserve 11 new WARM slots with only 0 available"
+            ),
+        )
+
+        assert oldest_warm.status is RequestStatus.FINISHED_ABORTED
+        assert newer_warm.status is RequestStatus.WAITING_FOR_STREAMING_REQ
+        assert running.status is RequestStatus.RUNNING
+        assert scheduler._kv_demotion_capacity_failure_count == 0
+        assert scheduler._kv_demotion_capacity_cooldown_steps_remaining == 0
+        assert scheduler._kv_demotion_capacity_probe_required is False
+        planned = scheduler._classify_idle_kv_sessions()
+        planned_ids = [transition.request_id for transition in planned]
+        assert planned_ids
+        assert running.request_id not in planned_ids
+        assert newer_warm.request_id not in planned_ids
+
+    def test_partial_warm_capacity_does_not_abort_idle_sessions(self):
+        scheduler, sessions = _create_full_pressure_scheduler()
+        warm_session = sessions[0]
+        warm_session.kv_cache_state = KVBlockState.WARM
+        transitions = scheduler._classify_idle_kv_sessions()
+        _ack_transitions(
+            scheduler,
+            transitions,
+            KVCacheTransitionStatus.RETRYABLE_CAPACITY,
+            error_message=(
+                "cannot reserve 2 new WARM slots with only 3 available"
+            ),
+        )
+
+        assert warm_session.status is RequestStatus.WAITING_FOR_STREAMING_REQ
+        assert scheduler._kv_demotion_capacity_failure_count == 1
+        assert scheduler._kv_demotion_capacity_cooldown_steps_remaining == 1
 
     def test_capacity_cooldown_suppresses_pressure_transitions(self):
         scheduler, _ = _create_full_pressure_scheduler()

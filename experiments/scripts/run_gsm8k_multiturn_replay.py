@@ -10,7 +10,15 @@ the Bailian counts ``selected_sessions``, ``evicted_sessions``, and
 ``recomputed_sessions``. ``hkv_observation``, ``persistent_kv_memory_budget``,
 and ``runtime_persistent_kv_memory`` are unchanged in meaning.
 
-The first mixed 3.5 GiB run is::
+``--time-scale`` defaults to 1, so the stored Bailian gaps are real seconds.
+Demotion starts only at ``--demotion-start-utilization`` and only for a
+session that is idle between turns. On the 3.5 GiB budget that line is 1062
+of 1516 usable HOT blocks. The stored session-start gaps land all 150 conversations inside the first
+minute. ``--min-session-start-gap 15`` raises later starts in memory so
+consecutive conversations are at least 15s apart. Inter-turn gaps stay as
+stored, and the last send remains inside the 7200s timeout.
+
+The real-time mixed run is::
 
     python experiments/scripts/run_gsm8k_multiturn_replay.py \\
       --kv-mode mixed --warm-dtype int8 \\
@@ -18,8 +26,13 @@ The first mixed 3.5 GiB run is::
       --warm-pool-blocks 1024 \\
       --demotion-start-utilization 0.70 \\
       --demotion-stop-utilization 0.55 \\
-      --max-sessions 50 --timeout 7200 \\
-      --result-json experiments/results/gsm8k_multiturn/mixed_50.json
+      --min-session-start-gap 15 \\
+      --max-sessions 150 --time-scale 1.0 --timeout 7200 \\
+      --result-json experiments/results/gsm8k_multiturn/mixed_150.json
+
+Stdout and stderr, including the engine process, are also appended to the
+result path with a ``.log`` suffix. The terminal still shows the same text.
+The command above writes ``experiments/results/gsm8k_multiturn/mixed_150.log``.
 """
 
 from __future__ import annotations
@@ -29,13 +42,16 @@ import asyncio
 import json
 import math
 import os
+import threading
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from experiments.scripts.gsm8k_multiturn import (
     DEFAULT_TIMED_PATH,
     accuracy_summary,
+    apply_min_session_start_gap,
     build_replay_turns,
     decode_token_ids,
     format_schedule,
@@ -43,6 +59,7 @@ from experiments.scripts.gsm8k_multiturn import (
     score_completed_text,
     select_conversations,
 )
+from experiments.scripts.hkv_gsm8k import plan_batch_ballast
 from experiments.scripts.run_qwen_bailian_replay import (
     TOTAL_KV_BUDGET_ENV,
     apply_hkv_environment,
@@ -79,6 +96,68 @@ DRY_RUN_CONVERSATIONS = 5
 DEFAULT_TIME_SCALE = 1.0
 DEFAULT_MAX_TOKENS_PER_TURN = 512
 SESSION_STALL_LOG_SECONDS = 30.0
+# Prefill of the filler sessions, then one demotion step. Fail here instead
+# of sitting through the replay timeout with WARM still empty.
+PRESSURE_BALLAST_WARM_TIMEOUT_SECONDS = 180.0
+
+
+def _write_all(fd: int, data: bytes) -> None:
+    view = memoryview(data)
+    while view:
+        try:
+            written = os.write(fd, view)
+        except OSError:
+            return
+        if written <= 0:
+            return
+        view = view[written:]
+
+
+def start_stdio_log(path: Path) -> None:
+    """Show stdout and stderr on the terminal and append both to ``path``.
+
+    File descriptors 1 and 2 are redirected, so the engine process is
+    included. The terminal still receives every byte.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    log_fd = os.open(os.fspath(path), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o644)
+    os.set_inheritable(log_fd, False)
+    read_fd, write_fd = os.pipe()
+    saved_out = os.dup(1)
+    saved_err = os.dup(2)
+    os.set_inheritable(saved_out, False)
+    os.set_inheritable(saved_err, False)
+    os.dup2(write_fd, 1)
+    os.dup2(write_fd, 2)
+    os.close(write_fd)
+    try:
+        same_terminal = os.path.sameopenfile(saved_out, saved_err)
+    except OSError:
+        same_terminal = False
+    mirror = [saved_out] if same_terminal else [saved_out, saved_err]
+
+    def pump() -> None:
+        try:
+            while True:
+                try:
+                    chunk = os.read(read_fd, 65536)
+                except OSError:
+                    break
+                if not chunk:
+                    break
+                for fd in mirror:
+                    _write_all(fd, chunk)
+                _write_all(log_fd, chunk)
+        finally:
+            for fd in (read_fd, log_fd, saved_out, saved_err):
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+
+    threading.Thread(target=pump, name="gsm8k-stdio-log", daemon=True).start()
+    started = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    print(f"[log] {started} appending stdout and stderr to {path}", flush=True)
 
 
 def format_session_stall_lines(
@@ -149,6 +228,125 @@ def format_session_stall_lines(
             f"tokens={session.generated_tokens}{extra}"
         )
     return lines
+
+
+def plan_pressure_ballast(
+    *,
+    usable_hot_blocks: int,
+    demotion_start_utilization: float,
+    num_ballast_sessions: int,
+    max_model_len: int,
+    max_num_seqs: int,
+    evaluated_sessions: int,
+) -> dict[str, Any]:
+    """Size idle filler sessions so HOT alone crosses the demotion line.
+
+    GSM8K turns are short. ``total_hot_blocks_turn1`` is 0 so the fillers,
+    not the math prompts, are what push utilization over the start threshold.
+    Extra fillers are added only when one request would exceed
+    ``max_model_len``.
+    """
+    if num_ballast_sessions <= 0:
+        raise ValueError("pressure ballast requires a positive session count")
+    if usable_hot_blocks <= 0:
+        raise ValueError("usable HOT blocks must be positive")
+    return plan_batch_ballast(
+        kv_mode="mixed",
+        usable_hot_blocks=usable_hot_blocks,
+        demotion_start_utilization=demotion_start_utilization,
+        total_hot_blocks_turn1=0,
+        num_ballast_sessions=num_ballast_sessions,
+        max_model_len=max_model_len,
+        max_num_seqs=max_num_seqs,
+        evaluated_sessions=evaluated_sessions,
+        allow_extra_ballast_sessions=True,
+    )
+
+
+def pressure_ballast_summary(plan: dict[str, Any]) -> dict[str, Any]:
+    launched = set(plan["launched_request_ids"])
+    return {
+        "demotion_start_hot_blocks": plan["demotion_start_hot_blocks"],
+        "safety_margin_blocks": plan["safety_margin_blocks"],
+        "required_ballast_blocks": plan["required_ballast_blocks"],
+        "num_sessions": len(launched),
+        "requests": [
+            {
+                "request_id": item["request_id"],
+                "planned_blocks": item["planned_blocks"],
+                "prompt_tokens": item["prompt_tokens"],
+                "generation_tokens": item["generation_tokens"],
+            }
+            for item in plan["requests"]
+            if item["request_id"] in launched
+        ],
+    }
+
+
+async def run_pressure_ballast_session(
+    engine: Any,
+    request_id: str,
+    prompt_token_ids: Any,
+    seed: int,
+    max_tokens: int,
+    hold: asyncio.Event,
+) -> None:
+    """Prefill one filler, generate one token, then stay idle until ``hold``.
+
+    After that token the engine waits for the next streaming input, which is
+    the only state demotion will select. The filler is not a scored session.
+    """
+    SamplingParams, StreamingInput, RequestOutputKind = (
+        load_vllm_sampling_types()
+    )
+    params = SamplingParams(
+        temperature=0.0,
+        seed=seed,
+        max_tokens=max(int(max_tokens), 1),
+        ignore_eos=True,
+        output_kind=RequestOutputKind.DELTA,
+    )
+
+    async def inputs():
+        yield StreamingInput(
+            {"prompt_token_ids": list(prompt_token_ids)},
+            params,
+        )
+        await hold.wait()
+
+    async for _ in engine.generate(inputs(), params, request_id):
+        pass
+
+
+async def wait_for_pressure_ballast(
+    engine: Any,
+    observation: dict[str, Any],
+    *,
+    minimum_warm_blocks: int,
+    timeout_seconds: float,
+) -> None:
+    """Block until one filler request has been committed into WARM."""
+    deadline = time.perf_counter() + timeout_seconds
+    last_error: Exception | None = None
+    while time.perf_counter() < deadline:
+        try:
+            update_observation(observation, await inspect_worker(engine))
+            last_error = None
+        except Exception as exc:
+            last_error = exc
+        if observation["peak_warm_blocks"] >= minimum_warm_blocks:
+            return
+        await asyncio.sleep(0.05)
+    detail = f" Last inspect error: {last_error}." if last_error else ""
+    raise RuntimeError(
+        "pressure ballast did not place "
+        f"{minimum_warm_blocks} blocks in WARM within "
+        f"{timeout_seconds:.0f}s "
+        f"(peak_warm_blocks={observation['peak_warm_blocks']})."
+        f"{detail}"
+    )
+
+
 DEFAULT_TIMEOUT_SECONDS = 3600.0
 DEFAULT_MAX_MODEL_LEN = 9216
 DEFAULT_MAX_NUM_SEQS = 2048
@@ -180,7 +378,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=DEFAULT_TIME_SCALE,
         help=(
             "Multiplier for the stored Bailian gap times. "
-            "1 keeps those gaps in real seconds. "
+            "1 keeps those gaps in real seconds. The 150-session mixed "
+            "run uses 1. "
             f"Default: {DEFAULT_TIME_SCALE:g}."
         ),
     )
@@ -205,6 +404,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--demotion-start-utilization", type=float)
     parser.add_argument("--demotion-stop-utilization", type=float)
+    parser.add_argument(
+        "--pressure-ballast-sessions",
+        type=int,
+        default=0,
+        help=(
+            "Mixed mode only. Idle filler sessions that prefill enough HOT "
+            "blocks to cross --demotion-start-utilization, then stay idle so "
+            "demotion can move them into WARM. They are not scored. "
+            "Default: 0."
+        ),
+    )
     parser.add_argument("--warm-pool-blocks", type=int)
     parser.add_argument(
         "--warm-dtype",
@@ -214,6 +424,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--metrics-interval", type=float, default=0.05)
     parser.add_argument("--cleanup-timeout", type=float, default=2.0)
     parser.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT_SECONDS)
+    parser.add_argument(
+        "--min-session-start-gap",
+        type=float,
+        default=0.0,
+        help=(
+            "Minimum seconds between consecutive conversation starts. "
+            "0 keeps the stored starts. Turn gaps inside a conversation "
+            "are unchanged. Default: 0."
+        ),
+    )
     parser.add_argument(
         "--dry-run",
         action="store_true",
@@ -225,6 +445,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.time_scale <= 0:
         parser.error("--time-scale must be positive")
+    if (
+        not math.isfinite(args.min_session_start_gap)
+        or args.min_session_start_gap < 0
+    ):
+        parser.error("--min-session-start-gap must be non-negative")
     if args.max_sessions < 0:
         parser.error("--max-sessions must be non-negative")
     if args.dry_run:
@@ -240,8 +465,16 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--max-model-len and --max-num-seqs must be positive")
     if args.timeout <= 0:
         parser.error("--timeout must be positive")
+    if args.pressure_ballast_sessions < 0:
+        parser.error("--pressure-ballast-sessions must be non-negative")
 
     mixed = args.kv_mode == "mixed"
+    if args.pressure_ballast_sessions and not mixed:
+        parser.error("--pressure-ballast-sessions is valid only in mixed mode")
+    if args.pressure_ballast_sessions and args.total_kv_budget_bytes is None:
+        parser.error(
+            "--pressure-ballast-sessions requires --total-kv-budget-bytes"
+        )
     threshold_pair = (
         args.demotion_start_utilization,
         args.demotion_stop_utilization,
@@ -287,6 +520,8 @@ def dry_run(args: argparse.Namespace) -> None:
         load_timed_conversations(args.dataset),
         args.max_sessions or None,
     )
+    # The floor reduces peak concurrency on real-time traces.
+    apply_min_session_start_gap(selected, args.min_session_start_gap)
     preview = selected[:DRY_RUN_CONVERSATIONS]
     print(
         f"dry-run conversations={len(preview)} "
@@ -321,6 +556,7 @@ def _score_sessions(
                 "extracted_value": None,
                 "parse_failure": True,
                 "exact_match": False,
+                "absolute_error": None,
             }
         )
         scores.append(
@@ -347,6 +583,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         load_timed_conversations(args.dataset),
         args.max_sessions or None,
     )
+    # The floor reduces peak concurrency on real-time traces.
+    apply_min_session_start_gap(conversations, args.min_session_start_gap)
     trace_metadata = trace_identifier(args.dataset)
     mixed = args.kv_mode == "mixed"
     memory_budget = derive_persistent_kv_budget(args)
@@ -356,6 +594,28 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         os.environ[TOTAL_KV_BUDGET_ENV] = str(
             memory_budget["total_kv_budget_bytes"]
         )
+    ballast_plan: dict[str, Any] | None = None
+    if args.pressure_ballast_sessions:
+        usable_blocks = memory_budget.get("derived_num_gpu_blocks")
+        if not usable_blocks or int(usable_blocks) <= 1:
+            raise RuntimeError(
+                "pressure ballast needs a positive derived HOT block count "
+                "from --total-kv-budget-bytes"
+            )
+        assert args.demotion_start_utilization is not None
+        ballast_plan = plan_pressure_ballast(
+            usable_hot_blocks=int(usable_blocks) - 1,
+            demotion_start_utilization=args.demotion_start_utilization,
+            num_ballast_sessions=args.pressure_ballast_sessions,
+            max_model_len=args.max_model_len,
+            max_num_seqs=args.max_num_seqs,
+            evaluated_sessions=len(conversations),
+        )
+        if ballast_plan["refusal_reasons"]:
+            raise RuntimeError(
+                "pressure ballast plan is infeasible: "
+                + "; ".join(ballast_plan["refusal_reasons"])
+            )
     engine = create_engine(args)
     tokenizer = engine.get_tokenizer()
     plan: dict[str, list[Any]] = {}
@@ -407,6 +667,44 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
     scheduled_duration = 0.0
     selected_requests = 0
     last_stall_log = -SESSION_STALL_LOG_SECONDS
+    ballast_hold: asyncio.Event | None = None
+    ballast_tasks: list[asyncio.Task] = []
+    ballast_ids: list[str] = []
+    ballast_released = False
+
+    async def release_pressure_ballast(*, wait_until_clear: bool = False) -> None:
+        nonlocal ballast_released
+        if ballast_released:
+            return
+        ballast_released = True
+        if ballast_hold is not None:
+            ballast_hold.set()
+        if ballast_ids:
+            try:
+                await asyncio.wait_for(
+                    engine.abort(ballast_ids),
+                    timeout=args.cleanup_timeout,
+                )
+            except Exception:
+                pass
+        for task in ballast_tasks:
+            if not task.done():
+                task.cancel()
+        if ballast_tasks:
+            await asyncio.gather(*ballast_tasks, return_exceptions=True)
+        if not wait_until_clear or not ballast_ids:
+            return
+        # The scored sessions have already finished. Wait until the filler
+        # WARM slots are gone so the short cleanup window can succeed.
+        deadline = time.perf_counter() + max(args.cleanup_timeout, 30.0)
+        while time.perf_counter() < deadline:
+            try:
+                state = await inspect_worker(engine)
+            except Exception:
+                return
+            if not state.get("warm_blocks"):
+                return
+            await asyncio.sleep(0.05)
 
     def progress_tick() -> None:
         nonlocal last_stall_log
@@ -434,6 +732,51 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             print(line, flush=True)
 
     try:
+        if ballast_plan is not None:
+            ballast_hold = asyncio.Event()
+            launched = [
+                item
+                for item in ballast_plan["requests"]
+                if item["planned_blocks"] > 0
+            ]
+            ballast_ids = [item["request_id"] for item in launched]
+            if not ballast_ids:
+                raise RuntimeError("pressure ballast plan launched no sessions")
+            print(
+                "[pressure] ballast "
+                f"sessions={len(launched)} "
+                f"blocks={ballast_plan['required_ballast_blocks']} "
+                "waiting for WARM",
+                flush=True,
+            )
+            ballast_tasks = [
+                asyncio.create_task(
+                    run_pressure_ballast_session(
+                        engine,
+                        item["request_id"],
+                        item["prompt_token_ids"],
+                        args.seed,
+                        int(item["generation_tokens"]),
+                        ballast_hold,
+                    )
+                )
+                for item in launched
+            ]
+            minimum_warm_blocks = max(
+                1,
+                min(int(item["planned_blocks"]) for item in launched) - 1,
+            )
+            await wait_for_pressure_ballast(
+                engine,
+                observation,
+                minimum_warm_blocks=minimum_warm_blocks,
+                timeout_seconds=PRESSURE_BALLAST_WARM_TIMEOUT_SECONDS,
+            )
+            print(
+                "[pressure] warm "
+                f"blocks={observation['peak_warm_blocks']}",
+                flush=True,
+            )
         plan = {
             conversation["session_id"]: build_replay_turns(
                 conversation,
@@ -490,10 +833,12 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         else:
             cleanup_started_perf = time.perf_counter()
             run_timing["cleanup_start"] = utc_now()
+            await release_pressure_ballast(wait_until_clear=True)
             final_state = await drain_warm_residency(
                 engine, observation, args.cleanup_timeout
             )
     finally:
+        await release_pressure_ballast()
         for task in tasks:
             if not task.done():
                 task.cancel()
@@ -511,6 +856,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         )
         if timed_out:
             try:
+                await release_pressure_ballast()
                 final_state = await drain_warm_residency(
                     engine, observation, args.cleanup_timeout
                 )
@@ -610,6 +956,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "seed": args.seed,
         "dataset": trace_metadata,
         "time_scale": args.time_scale,
+        "min_session_start_gap": args.min_session_start_gap,
         "max_tokens_per_turn": args.max_tokens_per_turn,
         "selected_sessions": len(conversations),
         "completed_sessions": progress["completed_session_count"],
@@ -678,6 +1025,11 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                 args.demotion_stop_utilization if mixed else None
             ),
         },
+        "pressure_ballast": (
+            None
+            if ballast_plan is None
+            else pressure_ballast_summary(ballast_plan)
+        ),
         "persistent_kv_memory_budget": memory_budget,
         "runtime_persistent_kv_memory": runtime_memory,
         "hkv_observation": observation,
@@ -722,6 +1074,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
 
 def main() -> None:
     args = parse_args()
+    if args.result_json is not None:
+        start_stdio_log(args.result_json.with_suffix(".log"))
     if args.dry_run:
         dry_run(args)
         return
@@ -737,6 +1091,7 @@ def main() -> None:
             "recomputed_sessions",
             "accuracy_exact_match",
             "accuracy",
+            "pressure_ballast",
             "persistent_kv_memory_budget",
             "runtime_persistent_kv_memory",
             "hkv_observation",
