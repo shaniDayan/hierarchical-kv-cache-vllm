@@ -459,8 +459,9 @@ def kernel_unified_attention(
                 other=-1,
             ).to(tl.int64)
             is_warm = warm_block_idx >= 0
-            # All -1 means this tile is HOT-only. Skip the WARM load,
-            # scale load, and blend, and use the unscaled HOT path.
+            # All -1 means this tile is HOT-only. Skip the WARM K/V load
+            # and blend, and use the unscaled HOT path. Scale tensors are
+            # still materialized below so Triton can compile both branches.
             tile_has_warm = tl.max(is_warm.to(tl.int32)) > 0
         else:
             tile_has_warm = False
@@ -635,7 +636,11 @@ def kernel_unified_attention(
             v_token_head_scales = tl.load(
                 v_scale_cache_ptr + v_scale_idx, mask=tile_mask, other=1.0
             )
-        elif USE_HKV_MIXED_READ and tile_has_warm:
+        elif USE_HKV_MIXED_READ:
+            # Always define the scale tensors. Triton compiles the
+            # USE_TOKEN_HEAD_SCALES branch even when this tile is HOT-only,
+            # and that branch reads k_token_head_scales / v_token_head_scales.
+            # HOT-only tiles load with an empty mask and get other=1.0.
             hkv_k_scale_idx = (
                 warm_block_idx * stride_hkv_ks_blk
                 + (seq_offset % BLOCK_SIZE) * stride_hkv_ks_slot
