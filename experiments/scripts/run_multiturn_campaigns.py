@@ -2,18 +2,24 @@
 """Run several multi-turn GSM8K sweep campaigns one after another.
 
 Each campaign calls ``run_multiturn_branch_sweep.py``. That inner script
-requests one Slurm GPU with ``srun``, skips runs whose result JSON is already
-complete, and asks for another allocation if the 24-hour job ends first.
-When a campaign finishes, the allocation is released. This wrapper then
-starts the next campaign, which requests a new GPU.
+keeps up to ``--max-parallel-jobs`` one-GPU Slurm jobs in flight, skips runs
+whose result JSON is already complete, and asks for another allocation if a
+job ends first. Campaigns themselves still run one after another so each
+WARM-size sweep can use the available GPUs. When a campaign finishes, this
+wrapper starts the next campaign.
 
 Leave the login-node command running, for example inside tmux::
 
     conda activate vllm024
     cd /home/shani.dayan/kv_cache_project
     PYTHONPATH=$PWD python experiments/scripts/run_multiturn_campaigns.py \\
-      --account 02360370-win26 --partition all --qos courseqos \\
+      --account proj-27w --partition all --max-parallel-jobs 3 \\
       --gres gpu:1 --time 24:00:00 --cpus-per-task 2 --mem 32G
+
+Pass ``--max-parallel-jobs 1`` for sequential one-GPU mode.
+``--model Qwen/Qwen3-1.7B`` targets Qwen3-1.7B with the same KV budget,
+WARM-pool sizes, and demotion thresholds. Watch 150-session Mixed runs on
+1.7B: an earlier Bailian Mixed replay at that size stalled and timed out.
 
 Default campaign order:
 
@@ -42,6 +48,20 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
+
+_REPO_ROOT = Path(__file__).resolve().parents[2]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from experiments.scripts.run_multiturn_branch_sweep import (
+    DEFAULT_MODEL,
+    LAMBDA_MAX_PARALLEL_JOBS,
+    LAMBDA_PROJECT_ACCOUNT,
+    SUPPORTED_SWEEP_MODELS,
+    default_max_parallel_jobs,
+    default_slurm_account,
+    model_safe_name,
+)
 
 
 LOGGER = logging.getLogger("branch_campaigns")
@@ -101,9 +121,20 @@ def find_repo_root(explicit: Path | None, start: Path) -> Path:
     raise SystemExit(f"could not find repository root from {start}")
 
 
-def default_campaigns(repo: Path, branches: Sequence[str]) -> dict[str, Campaign]:
+def campaign_result_dir(repo: Path, relative: Path, model: str) -> Path:
+    if model == DEFAULT_MODEL:
+        return repo / relative
+    tagged = relative.parent / f"{relative.name}_{model_safe_name(model)}"
+    return repo / tagged
+
+
+def default_campaigns(
+    repo: Path,
+    branches: Sequence[str],
+    model: str = DEFAULT_MODEL,
+) -> dict[str, Campaign]:
     branch_tuple = tuple(branches)
-    base = repo / DEFAULT_BASE_RESULT_DIR
+    base = campaign_result_dir(repo, DEFAULT_BASE_RESULT_DIR, model)
     return {
         "finish-1024": Campaign(
             name="finish-1024",
@@ -121,7 +152,11 @@ def default_campaigns(repo: Path, branches: Sequence[str]) -> dict[str, Campaign
             branches=branch_tuple,
             modes=MIXED_MODES,
             warm_pool_blocks=512,
-            result_dir=repo / "experiments/results/gsm8k_multiturn_warm512",
+            result_dir=campaign_result_dir(
+                repo,
+                Path("experiments/results/gsm8k_multiturn_warm512"),
+                model,
+            ),
             description=(
                 "Mixed INT8 and mixed INT4 with a 512-block WARM pool."
             ),
@@ -131,7 +166,11 @@ def default_campaigns(repo: Path, branches: Sequence[str]) -> dict[str, Campaign
             branches=branch_tuple,
             modes=MIXED_MODES,
             warm_pool_blocks=1536,
-            result_dir=repo / "experiments/results/gsm8k_multiturn_warm1536",
+            result_dir=campaign_result_dir(
+                repo,
+                Path("experiments/results/gsm8k_multiturn_warm1536"),
+                model,
+            ),
             description=(
                 "Mixed INT8 and mixed INT4 with a 1536-block WARM pool."
             ),
@@ -183,6 +222,10 @@ def sweep_command(
         f"{args.min_session_start_gap:g}",
         "--total-kv-budget-bytes",
         str(args.total_kv_budget_bytes),
+        "--model",
+        args.model,
+        "--max-parallel-jobs",
+        str(args.max_parallel_jobs),
         "--repo-root",
         str(repo),
         "--python",
@@ -215,7 +258,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
             "Run the remaining 1024-block sweep, then mixed-mode WARM-size "
-            "campaigns, requesting a new Slurm GPU for each campaign."
+            "campaigns. Each campaign can keep several one-GPU jobs in flight."
         )
     )
     parser.add_argument(
@@ -241,6 +284,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--max-sessions", type=int, default=200)
     parser.add_argument("--min-session-start-gap", type=float, default=0.0)
     parser.add_argument("--total-kv-budget-bytes", type=int, default=3758096384)
+    parser.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help=(
+            "Model passed to every campaign sweep. Default: %(default)s. "
+            "Qwen/Qwen3-1.7B uses the same KV budget and WARM settings."
+        ),
+    )
     parser.add_argument("--campaign-state", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
@@ -259,8 +310,25 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Run a campaign again even if campaign state already marks it done.",
     )
     parser.add_argument("--partition", default="all")
-    parser.add_argument("--account", default=os.environ.get("SLURM_ACCOUNT", ""))
+    parser.add_argument(
+        "--account",
+        default=None,
+        help=(
+            "Slurm account. Empty omits --account. On Lambda the default is "
+            f"{LAMBDA_PROJECT_ACCOUNT}."
+        ),
+    )
     parser.add_argument("--qos", default=os.environ.get("SLURM_QOS", ""))
+    parser.add_argument(
+        "--max-parallel-jobs",
+        type=int,
+        default=None,
+        help=(
+            "Maximum concurrent one-GPU jobs passed to each campaign sweep. "
+            f"Default: {LAMBDA_MAX_PARALLEL_JOBS} on Lambda with "
+            f"{LAMBDA_PROJECT_ACCOUNT}, otherwise 1."
+        ),
+    )
     parser.add_argument("--gres", default="gpu:1")
     parser.add_argument("--time", default="24:00:00")
     parser.add_argument("--mem", default="32G")
@@ -276,6 +344,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--max-sessions must be positive")
     if args.cpus_per_task <= 0:
         parser.error("--cpus-per-task must be positive")
+    if args.account is None:
+        args.account = default_slurm_account()
+    if args.max_parallel_jobs is None:
+        args.max_parallel_jobs = default_max_parallel_jobs(args.account)
+    if args.max_parallel_jobs <= 0:
+        parser.error("--max-parallel-jobs must be positive")
+    if args.model not in SUPPORTED_SWEEP_MODELS:
+        parser.error("--model must be one of: " + ", ".join(SUPPORTED_SWEEP_MODELS))
     seen: set[str] = set()
     ordered: list[str] = []
     for name in args.campaigns:
@@ -305,13 +381,14 @@ def configure_logging(level: str, log_path: Path | None) -> None:
 
 
 def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
-    campaigns = default_campaigns(repo, args.branches)
+    campaigns = default_campaigns(repo, args.branches, args.model)
+    base_result_dir = campaigns["finish-1024"].result_dir
     state_path = (
         args.campaign_state.expanduser().resolve()
         if args.campaign_state is not None
-        else (repo / DEFAULT_CAMPAIGN_STATE)
+        else (base_result_dir / "campaigns_state.json")
     )
-    log_path = None if args.dry_run else (repo / DEFAULT_CAMPAIGN_LOG)
+    log_path = None if args.dry_run else (base_result_dir / "campaigns.log")
     configure_logging(args.log_level, log_path)
 
     sweep_script = Path(args.sweep_script)
@@ -327,6 +404,12 @@ def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
 
     LOGGER.info("repository root %s", repo)
     LOGGER.info("campaign state %s", state_path)
+    LOGGER.info("model %s", args.model)
+    LOGGER.info(
+        "slurm account %s; max parallel jobs %s",
+        args.account or "(none)",
+        args.max_parallel_jobs,
+    )
     LOGGER.info("campaigns: %s", ", ".join(args.campaigns))
 
     exit_code = 0

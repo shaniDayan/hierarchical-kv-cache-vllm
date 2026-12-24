@@ -3,18 +3,29 @@
 
 Launch from a login node after activating the GPU Python environment that
 can import this checkout of vLLM (on this cluster that is typically
-``vllm024``)::
+``vllm024``). On Lambda the project account ``proj-27w`` allows three
+concurrent one-GPU jobs::
 
     conda activate vllm024
     cd /path/to/hierarchical-kv-cache-vllm
     PYTHONPATH=$PWD python experiments/scripts/run_multiturn_branch_sweep.py \\
-      --account 02360370-win26 --partition all --qos courseqos \\
+      --account proj-27w --partition all --max-parallel-jobs 3 \\
       --gres gpu:1 --time 24:00:00 --cpus-per-task 2 --mem 32G
 
-If ``$SLURM_JOB_ID`` is empty the process requests one GPU with ``srun`` and
-re-executes itself inside that allocation. Each branch is fetched and checked
-out once, then evaluated with ``run_gsm8k_multiturn_replay.py`` in four modes:
-mixed INT8, all-hot, uniform INT8, and mixed INT4. The default workload is
+Pass ``--max-parallel-jobs 1`` to keep the older sequential allocation.
+``--model Qwen/Qwen3-1.7B`` runs the same sweep on Qwen3-1.7B; the default
+model remains Qwen3-0.6B. Qwen3-1.7B uses the same 3.5 GiB KV budget,
+WARM-pool size, and demotion thresholds. A 150-session Bailian Mixed run on
+1.7B stalled and timed out after All-HOT completed, so watch Mixed pressure
+runs at that size.
+
+If ``$SLURM_JOB_ID`` is empty and ``--max-parallel-jobs`` is 1, the process
+requests one GPU with ``srun`` and re-executes itself inside that allocation.
+With a higher parallel limit the login-node process keeps that many one-GPU
+``srun`` jobs in flight, each evaluating one branch/mode pair in its own git
+worktree. Each branch is fetched and checked out, then evaluated with
+``run_gsm8k_multiturn_replay.py`` in four modes: mixed INT8, all-hot,
+uniform INT8, and mixed INT4. The default workload is
 200 sessions with no extra start gap, so mixed mode can reach WARM. Progress lives in
 ``experiments/results/gsm8k_multiturn/branch_sweep_state.json``. A run is
 ``done`` only after that replay writes valid result JSON with the expected
@@ -42,6 +53,7 @@ next mode or branch.
 from __future__ import annotations
 
 import argparse
+import fcntl
 import json
 import logging
 import math
@@ -51,6 +63,7 @@ import select
 import shlex
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -92,19 +105,28 @@ DEFAULT_MAX_SESSIONS = 200
 SMALL_WORKLOAD_SESSIONS = 150
 DEFAULT_TIME_SCALE = 1.0
 DEFAULT_TIMEOUT = 7200
+DEFAULT_MODEL = "Qwen/Qwen3-0.6B"
+SUPPORTED_SWEEP_MODELS: tuple[str, ...] = (
+    "Qwen/Qwen3-0.6B",
+    "Qwen/Qwen3-1.7B",
+)
 
-# This user's course QOS allows one job, one GPU, and two CPUs, with a
-# one-day wall. The 5-branch x 4-mode sweep is longer than eight hours, so
-# the default allocation uses the full day. Override the flags on another cluster.
+# Lambda project account proj-27w / projectqos allows three concurrent
+# one-GPU jobs. The older course account allows only one. Sequential
+# one-GPU mode remains available with --max-parallel-jobs 1.
 DEFAULT_PARTITION = "all"
 DEFAULT_GRES = "gpu:1"
 DEFAULT_TIME = "24:00:00"
 DEFAULT_MEM = "32G"
 DEFAULT_CPUS_PER_TASK = 2
 DEFAULT_JOB_NAME = "gsm8k-branch-sweep"
+LAMBDA_PROJECT_ACCOUNT = "proj-27w"
+LAMBDA_MAX_PARALLEL_JOBS = 3
 ALLOCATION_RETRY_SLEEP_SECONDS = 15
 SHORT_ALLOCATION_SECONDS = 120
 ENGINE_DEAD_GRACE_SECONDS = 60
+WORKTREE_DIRNAME = ".sweep-worktrees"
+PARALLEL_POLL_SECONDS = 5.0
 
 REQUIRED_RESULT_KEYS: tuple[str, ...] = (
     "accuracy_exact_match",
@@ -130,6 +152,7 @@ SMALL_MIXED_INT8 = "small-mixed-int8"
 
 # Set while a replay child is alive so SIGTERM from Slurm can stop it.
 _ACTIVE_CHILD: subprocess.Popen[str] | None = None
+_ACTIVE_ALLOCATIONS: list[subprocess.Popen[str]] = []
 _SHUTDOWN_REQUESTED = False
 
 
@@ -161,6 +184,45 @@ MODE_BY_NAME = {mode.name: mode for mode in DEFAULT_MODES}
 
 def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def on_lambda_cluster() -> bool:
+    host = socket.gethostname().split(".", 1)[0].lower()
+    return host == "lambda" or host.startswith("lambda")
+
+
+def default_slurm_account() -> str:
+    env_account = os.environ.get("SLURM_ACCOUNT", "").strip()
+    if env_account:
+        return env_account
+    if on_lambda_cluster():
+        return LAMBDA_PROJECT_ACCOUNT
+    return ""
+
+
+def default_max_parallel_jobs(account: str | None = None) -> int:
+    if not on_lambda_cluster():
+        return 1
+    resolved = (account if account is not None else default_slurm_account()).strip()
+    if resolved and resolved != LAMBDA_PROJECT_ACCOUNT:
+        return 1
+    return LAMBDA_MAX_PARALLEL_JOBS
+
+
+def model_safe_name(model: str) -> str:
+    cleaned = model.strip().replace("\\", "/")
+    cleaned = cleaned.replace("/", "_")
+    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", cleaned)
+    cleaned = cleaned.strip("._-")
+    if not cleaned:
+        raise ValueError(f"model name {model!r} is empty after sanitizing")
+    return cleaned
+
+
+def default_result_dir_for_model(repo: Path, model: str) -> Path:
+    if model == DEFAULT_MODEL:
+        return repo / DEFAULT_RESULT_DIR_RELATIVE
+    return repo / "experiments/results" / f"gsm8k_multiturn_{model_safe_name(model)}"
 
 
 def branch_safe_name(branch: str) -> str:
@@ -329,10 +391,31 @@ class StateStore:
 
     def __init__(self, path: Path) -> None:
         self.path = path
+        self.lock_path = path.with_name(path.name + ".lock")
 
-    def load(self) -> SweepState:
+    def exclusive(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        handle = self.lock_path.open("a+", encoding="utf-8")
+        fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+        return handle
+
+    def _release(self, handle: Any) -> None:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+        finally:
+            handle.close()
+
+    def load(self, *, quiet: bool = False) -> SweepState:
+        handle = self.exclusive()
+        try:
+            return self._load_unlocked(quiet=quiet)
+        finally:
+            self._release(handle)
+
+    def _load_unlocked(self, *, quiet: bool = False) -> SweepState:
         if not self.path.is_file():
-            LOGGER.info("no state file at %s; starting a new sweep", self.path)
+            if not quiet:
+                LOGGER.info("no state file at %s; starting a new sweep", self.path)
             return SweepState()
         try:
             payload = json.loads(self.path.read_text(encoding="utf-8"))
@@ -341,10 +424,18 @@ class StateStore:
         if not isinstance(payload, dict):
             raise SystemExit(f"state file {self.path} is not a JSON object")
         state = SweepState.from_dict(payload)
-        LOGGER.info("loaded state from %s", self.path)
+        if not quiet:
+            LOGGER.info("loaded state from %s", self.path)
         return state
 
     def save(self, state: SweepState) -> None:
+        handle = self.exclusive()
+        try:
+            self._save_unlocked(state)
+        finally:
+            self._release(handle)
+
+    def _save_unlocked(self, state: SweepState) -> None:
         state.updated_at = utc_now()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         encoded = json.dumps(state.to_dict(), indent=2, sort_keys=False) + "\n"
@@ -354,10 +445,10 @@ class StateStore:
             dir=str(self.path.parent),
         )
         try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(encoded)
-                handle.flush()
-                os.fsync(handle.fileno())
+            with os.fdopen(fd, "w", encoding="utf-8") as out:
+                out.write(encoded)
+                out.flush()
+                os.fsync(out.fileno())
             os.replace(tmp_name, self.path)
         except Exception:
             try:
@@ -366,6 +457,48 @@ class StateStore:
                 pass
             raise
         LOGGER.info("wrote state %s", self.path)
+
+    def save_merged_run(
+        self,
+        state: SweepState,
+        branch: str,
+        mode_name: str,
+        record: RunRecord,
+    ) -> None:
+        """Write one run record without dropping sibling workers' updates."""
+        handle = self.exclusive()
+        try:
+            disk = self._load_unlocked(quiet=True) if self.path.is_file() else SweepState()
+            disk.runs.setdefault(branch, {})[mode_name] = record
+            if disk.original_branch is None:
+                disk.original_branch = state.original_branch
+                disk.original_commit = state.original_commit
+            disk.stash_created = disk.stash_created or state.stash_created
+            self._save_unlocked(disk)
+            state.updated_at = disk.updated_at
+            for other_branch, modes in disk.runs.items():
+                merged = state.runs.setdefault(other_branch, {})
+                for other_mode, other_record in modes.items():
+                    if other_branch == branch and other_mode == mode_name:
+                        continue
+                    merged[other_mode] = other_record
+        finally:
+            self._release(handle)
+
+
+def persist_sweep_state(
+    args: argparse.Namespace,
+    store: StateStore,
+    state: SweepState,
+    *,
+    branch: str | None = None,
+    mode: ModeSpec | None = None,
+    record: RunRecord | None = None,
+) -> None:
+    if args.parallel_worker and branch is not None and mode is not None and record is not None:
+        store.save_merged_run(state, branch, mode.name, record)
+        return
+    store.save(state)
 
 
 def run_git(
@@ -587,6 +720,8 @@ def replay_command(
         str(replay_script),
         "--kv-mode",
         mode.kv_mode,
+        "--model",
+        str(args.model),
         "--total-kv-budget-bytes",
         str(args.total_kv_budget_bytes),
         "--min-session-start-gap",
@@ -631,11 +766,19 @@ def validate_result_payload(
     *,
     max_sessions: int,
     mode: ModeSpec,
+    model: str = DEFAULT_MODEL,
 ) -> str | None:
     """Return an error string unless the payload is a finished replay."""
     missing = [key for key in REQUIRED_RESULT_KEYS if key not in payload]
     if missing:
         return "result JSON is missing keys: " + ", ".join(missing)
+
+    payload_model = payload.get("model")
+    if payload_model is None:
+        if model != DEFAULT_MODEL:
+            return f"result JSON has no model field, expected {model!r}"
+    elif payload_model != model:
+        return f"model is {payload_model!r}, expected {model!r}"
 
     completed = payload.get("completed_sessions")
     selected = payload.get("selected_sessions")
@@ -686,12 +829,13 @@ def inspect_finished_result(
     *,
     max_sessions: int,
     mode: ModeSpec,
+    model: str = DEFAULT_MODEL,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     payload, error = load_result_payload(path)
     if payload is None:
         return False, error, None
     problem = validate_result_payload(
-        payload, max_sessions=max_sessions, mode=mode
+        payload, max_sessions=max_sessions, mode=mode, model=model
     )
     if problem is not None:
         return False, problem, payload
@@ -706,6 +850,9 @@ def install_signal_handlers() -> None:
         child = _ACTIVE_CHILD
         if child is not None and child.poll() is None:
             child.terminate()
+        for allocation in list(_ACTIVE_ALLOCATIONS):
+            if allocation.poll() is None:
+                allocation.terminate()
 
     signal.signal(signal.SIGTERM, _handle)
     signal.signal(signal.SIGINT, _handle)
@@ -838,12 +985,13 @@ def run_needs_work(
     skip_existing: bool,
     max_sessions: int,
     mode: ModeSpec,
+    model: str = DEFAULT_MODEL,
 ) -> bool:
     if force:
         return True
     if skip_existing:
         finished, _, _ = inspect_finished_result(
-            result_path, max_sessions=max_sessions, mode=mode
+            result_path, max_sessions=max_sessions, mode=mode, model=model
         )
         if finished:
             # A complete matching JSON is enough, even if the state file
@@ -882,7 +1030,7 @@ def recover_interrupted_runs(
             path = result_json_path(result_dir, branch, mode)
             record = state.record_for(branch, mode, path)
             finished, problem, payload = inspect_finished_result(
-                path, max_sessions=args.max_sessions, mode=mode
+                path, max_sessions=args.max_sessions, mode=mode, model=args.model
             )
             if args.skip_existing and finished and payload is not None:
                 if record.status != STATUS_DONE:
@@ -903,7 +1051,14 @@ def recover_interrupted_runs(
                 )
                 changed = True
     if changed:
-        store.save(state)
+        if args.parallel_worker:
+            for branch in args.branches:
+                for mode in selected_modes(args):
+                    record = state.runs.get(branch, {}).get(mode.name)
+                    if record is not None:
+                        store.save_merged_run(state, branch, mode.name, record)
+        else:
+            store.save(state)
 
 
 def mark_done_from_existing(
@@ -938,6 +1093,8 @@ def srun_command(
     args: argparse.Namespace,
     script_path: Path,
     forwarded: Sequence[str],
+    *,
+    job_name: str | None = None,
 ) -> list[str]:
     command = [
         "srun",
@@ -946,7 +1103,7 @@ def srun_command(
         f"--time={args.time}",
         f"--mem={args.mem}",
         f"--cpus-per-task={args.cpus_per_task}",
-        f"--job-name={args.job_name}",
+        f"--job-name={job_name or args.job_name}",
         "--ntasks=1",
         "--export=ALL",
     ]
@@ -985,6 +1142,7 @@ def print_summary(
     result_dir: Path,
     *,
     max_sessions: int,
+    model: str = DEFAULT_MODEL,
 ) -> None:
     headers = (
         "branch",
@@ -1001,7 +1159,7 @@ def print_summary(
             path = result_json_path(result_dir, branch, mode)
             record = state.runs.get(branch, {}).get(mode.name, RunRecord())
             finished, _, payload = inspect_finished_result(
-                path, max_sessions=max_sessions, mode=mode
+                path, max_sessions=max_sessions, mode=mode, model=model
             )
             accuracy = ""
             completed = ""
@@ -1045,10 +1203,15 @@ def print_summary(
     for row in rows:
         print(_fmt(row))
     print()
-    print_small_workload_summary(branches, result_dir)
+    print_small_workload_summary(branches, result_dir, model=model)
 
 
-def print_small_workload_summary(branches: Sequence[str], result_dir: Path) -> None:
+def print_small_workload_summary(
+    branches: Sequence[str],
+    result_dir: Path,
+    *,
+    model: str = DEFAULT_MODEL,
+) -> None:
     """Show the preserved 150-session mixed INT8 check."""
     print("Small-workload mixed INT8 check (150 sessions, gap 15s, WARM unused)")
     headers = (
@@ -1063,7 +1226,10 @@ def print_small_workload_summary(branches: Sequence[str], result_dir: Path) -> N
     for branch in branches:
         path = result_json_path(result_dir, branch, SMALL_MIXED_MODE)
         finished, _, payload = inspect_finished_result(
-            path, max_sessions=SMALL_WORKLOAD_SESSIONS, mode=SMALL_MIXED_MODE
+            path,
+            max_sessions=SMALL_WORKLOAD_SESSIONS,
+            mode=SMALL_MIXED_MODE,
+            model=model,
         )
         accuracy = ""
         completed = ""
@@ -1189,6 +1355,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--time-scale", type=float, default=DEFAULT_TIME_SCALE)
     parser.add_argument("--timeout", type=int, default=DEFAULT_TIMEOUT)
     parser.add_argument(
+        "--model",
+        default=DEFAULT_MODEL,
+        help=(
+            "Model passed to the GSM8K replay. Default: %(default)s. "
+            "Qwen/Qwen3-1.7B uses the same KV budget and WARM settings."
+        ),
+    )
+    parser.add_argument(
         "--force-rerun",
         action="append",
         default=[],
@@ -1224,10 +1398,34 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--partition", default=DEFAULT_PARTITION)
     parser.add_argument(
         "--account",
-        default=os.environ.get("SLURM_ACCOUNT", ""),
-        help="Slurm account. Empty omits --account.",
+        default=None,
+        help=(
+            "Slurm account. Empty omits --account. On Lambda the default is "
+            f"{LAMBDA_PROJECT_ACCOUNT}."
+        ),
     )
     parser.add_argument("--qos", default=os.environ.get("SLURM_QOS", ""))
+    parser.add_argument(
+        "--max-parallel-jobs",
+        type=int,
+        default=None,
+        help=(
+            "Maximum concurrent one-GPU jobs from a login node. "
+            f"Default: {LAMBDA_MAX_PARALLEL_JOBS} on Lambda with "
+            f"{LAMBDA_PROJECT_ACCOUNT}, otherwise 1."
+        ),
+    )
+    parser.add_argument(
+        "--parallel-worker",
+        action="store_true",
+        help=argparse.SUPPRESS,
+    )
+    parser.add_argument(
+        "--worktree-root",
+        type=Path,
+        default=None,
+        help=argparse.SUPPRESS,
+    )
     parser.add_argument("--gres", default=DEFAULT_GRES)
     parser.add_argument(
         "--time",
@@ -1239,7 +1437,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         "--cpus-per-task",
         type=int,
         default=DEFAULT_CPUS_PER_TASK,
-        help="Default 2 matches the local course QOS CPU cap.",
+        help="Default 2 matches the local one-GPU CPU request.",
     )
     parser.add_argument("--job-name", default=DEFAULT_JOB_NAME)
     parser.add_argument("--nodelist", default="")
@@ -1263,6 +1461,16 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--timeout must be positive")
     if args.cpus_per_task <= 0:
         parser.error("--cpus-per-task must be positive")
+    if args.account is None:
+        args.account = default_slurm_account()
+    if args.max_parallel_jobs is None:
+        args.max_parallel_jobs = default_max_parallel_jobs(args.account)
+    if args.max_parallel_jobs <= 0:
+        parser.error("--max-parallel-jobs must be positive")
+    if args.model not in SUPPORTED_SWEEP_MODELS:
+        parser.error(
+            "--model must be one of: " + ", ".join(SUPPORTED_SWEEP_MODELS)
+        )
     if not 0.0 <= args.demotion_stop_utilization < args.demotion_start_utilization <= 1.0:
         parser.error("pressure thresholds must satisfy 0 <= stop < start <= 1")
     seen_branches: set[str] = set()
@@ -1326,6 +1534,7 @@ def plan_runs(
                 skip_existing=args.skip_existing,
                 max_sessions=args.max_sessions,
                 mode=mode,
+                model=args.model,
             )
             planned.append(PlannedRun(branch, mode, path, needs))
     return planned
@@ -1361,11 +1570,345 @@ def log_plan(args: argparse.Namespace, repo: Path, planned: Sequence[PlannedRun]
             )
 
 
+def worktree_root_for(args: argparse.Namespace, result_dir: Path) -> Path:
+    if args.worktree_root is not None:
+        return args.worktree_root.expanduser().resolve()
+    return result_dir / WORKTREE_DIRNAME
+
+
+def link_native_artifacts(source_repo: Path, worktree: Path) -> None:
+    """Reuse compiled vLLM extensions that git worktrees do not copy."""
+    source_vllm = source_repo / "external" / "vllm"
+    dest_vllm = worktree / "external" / "vllm"
+    if not source_vllm.is_dir() or not dest_vllm.is_dir():
+        return
+    for artifact in source_vllm.rglob("*.so"):
+        relative = artifact.relative_to(source_vllm)
+        destination = dest_vllm / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if destination.exists() or destination.is_symlink():
+            continue
+        destination.symlink_to(artifact)
+
+
+def resolve_branch_commit(repo: Path, branch: str) -> str:
+    """Fetch ``branch`` and return the commit a worktree should evaluate."""
+    LOGGER.info("fetching origin for branch %s", branch)
+    fetch = run_git(repo, ["fetch", "origin", branch], check=False)
+    if fetch.returncode != 0:
+        LOGGER.info("targeted fetch failed; fetching all of origin")
+        run_git(repo, ["fetch", "origin"])
+
+    local_exists = local_branch_exists(repo, branch)
+    remote_exists = remote_branch_exists(repo, branch)
+    if not local_exists and not remote_exists:
+        raise RuntimeError(f"branch {branch!r} does not exist locally or on origin")
+
+    if local_exists and remote_exists:
+        local_sha = git_output(repo, ["rev-parse", branch])
+        remote_sha = git_output(repo, ["rev-parse", f"origin/{branch}"])
+        if local_sha != remote_sha:
+            base = git_output(repo, ["merge-base", local_sha, remote_sha])
+            if base == local_sha:
+                current = current_branch_name(repo)
+                if current != branch:
+                    run_git(repo, ["branch", "-f", branch, remote_sha])
+                    return remote_sha
+                return remote_sha
+            if base != remote_sha:
+                raise RuntimeError(
+                    f"could not fast-forward {branch} to origin/{branch}; "
+                    "resolve the local branch before sweeping"
+                )
+        return local_sha
+    if local_exists:
+        return git_output(repo, ["rev-parse", branch])
+    return git_output(repo, ["rev-parse", f"origin/{branch}"])
+
+
+def ensure_slot_worktree(
+    repo: Path,
+    worktree: Path,
+    commit: str,
+) -> None:
+    git_file = worktree / ".git"
+    if worktree.is_dir() and git_file.exists():
+        run_git(worktree, ["checkout", "--detach", commit])
+        run_git(worktree, ["reset", "--hard", commit])
+    else:
+        if worktree.exists():
+            raise RuntimeError(f"worktree path exists and is not a git checkout: {worktree}")
+        worktree.parent.mkdir(parents=True, exist_ok=True)
+        run_git(repo, ["worktree", "add", "--detach", str(worktree), commit])
+    leftover = tracked_dirty_paths(worktree)
+    if leftover:
+        raise RuntimeError(
+            "worktree checkout left tracked files dirty: " + ", ".join(leftover)
+        )
+    link_native_artifacts(repo, worktree)
+
+
+def worker_cli_args(
+    args: argparse.Namespace,
+    *,
+    worktree: Path,
+    result_dir: Path,
+    state_file: Path,
+    item: PlannedRun,
+) -> list[str]:
+    command = [
+        "--parallel-worker",
+        "--no-srun",
+        "--max-parallel-jobs",
+        "1",
+        "--repo-root",
+        str(worktree),
+        "--result-dir",
+        str(result_dir),
+        "--state-file",
+        str(state_file),
+        "--branches",
+        item.branch,
+        "--modes",
+        item.mode.name,
+        "--model",
+        args.model,
+        "--replay-script",
+        str(args.replay_script),
+        "--python",
+        str(args.python),
+        "--total-kv-budget-bytes",
+        str(args.total_kv_budget_bytes),
+        "--warm-pool-blocks",
+        str(args.warm_pool_blocks),
+        "--demotion-start-utilization",
+        str(args.demotion_start_utilization),
+        "--demotion-stop-utilization",
+        str(args.demotion_stop_utilization),
+        "--min-session-start-gap",
+        f"{args.min_session_start_gap:g}",
+        "--max-sessions",
+        str(args.max_sessions),
+        "--time-scale",
+        f"{args.time_scale:g}",
+        "--timeout",
+        str(args.timeout),
+        "--log-level",
+        args.log_level,
+    ]
+    if item.branch in set(args.force_rerun):
+        command.extend(["--force-rerun", item.branch])
+    if not args.skip_existing:
+        command.append("--no-skip-existing")
+    return command
+
+
+@dataclass
+class ParallelSlot:
+    index: int
+    worktree: Path
+    item: PlannedRun | None = None
+    process: subprocess.Popen[str] | None = None
+    started_at: float | None = None
+
+
+def run_parallel_coordinator(
+    args: argparse.Namespace,
+    repo: Path,
+    result_dir: Path,
+    state_file: Path,
+    store: StateStore,
+    planned: Sequence[PlannedRun],
+) -> int:
+    """Keep up to ``max_parallel_jobs`` one-GPU workers in flight."""
+    source_script = Path(__file__).resolve()
+    survival_script = copy_survival_script(source_script, result_dir)
+    worktree_root = worktree_root_for(args, result_dir)
+    slots = [
+        ParallelSlot(index=index, worktree=worktree_root / f"slot{index}")
+        for index in range(args.max_parallel_jobs)
+    ]
+    install_signal_handlers()
+    recover_interrupted_runs(args, store.load(), store, result_dir)
+    LOGGER.info("prepared parallel worktrees under %s", worktree_root_for(args, result_dir))
+
+    attempted: set[str] = set()
+    wave_started = time.monotonic()
+    done_at_wave_start = finished_run_count(plan_runs(args, store.load(), result_dir))
+    exit_code = 0
+    LOGGER.info(
+        "parallel coordinator: up to %s jobs, account %s, model %s",
+        args.max_parallel_jobs,
+        args.account or "(default)",
+        args.model,
+    )
+
+    try:
+        while True:
+            if _SHUTDOWN_REQUESTED:
+                LOGGER.warning("shutdown requested; stopping parallel coordinator")
+                exit_code = 130
+                break
+
+            state = store.load(quiet=True)
+            planned = plan_runs(args, state, result_dir)
+            in_flight = {
+                run_key(slot.item.branch, slot.item.mode.name)
+                for slot in slots
+                if slot.item is not None
+            }
+            pending = [
+                item
+                for item in planned
+                if item.needs_run and run_key(item.branch, item.mode.name) not in in_flight
+            ]
+            launchable = [
+                item
+                for item in pending
+                if run_key(item.branch, item.mode.name) not in attempted
+            ]
+
+            for slot in slots:
+                if slot.process is None or slot.item is None:
+                    continue
+                returncode = slot.process.poll()
+                if returncode is None:
+                    continue
+                label = run_key(slot.item.branch, slot.item.mode.name)
+                elapsed = time.monotonic() - (slot.started_at or time.monotonic())
+                LOGGER.info(
+                    "worker %s finished %s with exit %s after %.0fs",
+                    slot.index,
+                    label,
+                    returncode,
+                    elapsed,
+                )
+                if slot.process in _ACTIVE_ALLOCATIONS:
+                    _ACTIVE_ALLOCATIONS.remove(slot.process)
+                finished, problem, _payload = inspect_finished_result(
+                    slot.item.path,
+                    max_sessions=args.max_sessions,
+                    mode=slot.item.mode,
+                    model=args.model,
+                )
+                if returncode != 0 or not finished:
+                    exit_code = 1
+                    if problem:
+                        LOGGER.error("%s incomplete after worker exit: %s", label, problem)
+                slot.process = None
+                slot.item = None
+                slot.started_at = None
+
+            launched = False
+            for slot in slots:
+                if slot.process is not None or not launchable:
+                    continue
+                item = launchable.pop(0)
+                label = run_key(item.branch, item.mode.name)
+                try:
+                    commit = resolve_branch_commit(repo, item.branch)
+                    ensure_slot_worktree(repo, slot.worktree, commit)
+                except Exception as exc:
+                    LOGGER.exception("could not prepare worktree for %s", label)
+                    record = state.record_for(item.branch, item.mode, item.path)
+                    record.status = STATUS_FAILED
+                    record.end_time = utc_now()
+                    record.last_error = str(exc)
+                    store.save_merged_run(state, item.branch, item.mode.name, record)
+                    attempted.add(label)
+                    exit_code = 1
+                    continue
+
+                command = srun_command(
+                    args,
+                    survival_script,
+                    worker_cli_args(
+                        args,
+                        worktree=slot.worktree,
+                        result_dir=result_dir,
+                        state_file=state_file,
+                        item=item,
+                    ),
+                    job_name=f"{args.job_name}-{branch_safe_name(item.branch)}-{item.mode.name}",
+                )
+                LOGGER.info("launching %s on slot %s: %s", label, slot.index, format_command(command))
+                process = subprocess.Popen(command, cwd=repo)
+                slot.process = process
+                slot.item = item
+                slot.started_at = time.monotonic()
+                _ACTIVE_ALLOCATIONS.append(process)
+                attempted.add(label)
+                launched = True
+
+            state = store.load(quiet=True)
+            planned = plan_runs(args, state, result_dir)
+            still_pending = [item for item in planned if item.needs_run]
+            busy = any(slot.process is not None for slot in slots)
+            if not still_pending and not busy:
+                LOGGER.info("sweep complete")
+                exit_code = 0
+                break
+            if not busy and not launched:
+                done_now = finished_run_count(planned)
+                elapsed = time.monotonic() - wave_started
+                if still_pending and done_now <= done_at_wave_start and elapsed < SHORT_ALLOCATION_SECONDS:
+                    LOGGER.error(
+                        "parallel wave ended after %.0fs without progress; "
+                        "stopping automatic resume",
+                        elapsed,
+                    )
+                    return exit_code or 1
+                if not still_pending:
+                    break
+                LOGGER.info(
+                    "%s unfinished runs remain; starting another parallel wave",
+                    len(still_pending),
+                )
+                attempted.clear()
+                wave_started = time.monotonic()
+                done_at_wave_start = done_now
+                time.sleep(ALLOCATION_RETRY_SLEEP_SECONDS)
+                continue
+
+            time.sleep(PARALLEL_POLL_SECONDS)
+    finally:
+        for slot in slots:
+            process = slot.process
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=30)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            if process in _ACTIVE_ALLOCATIONS:
+                _ACTIVE_ALLOCATIONS.remove(process)
+
+    state = store.load(quiet=True)
+    print_summary(
+        args.branches,
+        selected_modes(args),
+        state,
+        result_dir,
+        max_sessions=args.max_sessions,
+        model=args.model,
+    )
+    remaining = [
+        run_key(item.branch, item.mode.name)
+        for item in plan_runs(args, state, result_dir)
+        if item.needs_run
+    ]
+    if remaining:
+        LOGGER.info("unfinished runs remain: %s", ", ".join(remaining))
+        return exit_code or 1
+    return 0
+
+
 def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> int:
     result_dir = (
         args.result_dir.expanduser().resolve()
         if args.result_dir is not None
-        else (repo / DEFAULT_RESULT_DIR_RELATIVE)
+        else default_result_dir_for_model(repo, args.model)
     )
     state_file = (
         args.state_file.expanduser().resolve()
@@ -1384,8 +1927,14 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
     LOGGER.info("repository root %s", repo)
     LOGGER.info("result directory %s", result_dir)
     LOGGER.info("state file %s", state_file)
+    LOGGER.info("model %s", args.model)
     LOGGER.info("branches: %s", ", ".join(args.branches))
     LOGGER.info("modes: %s", ", ".join(mode.name for mode in modes))
+    LOGGER.info(
+        "slurm account %s; max parallel jobs %s",
+        args.account or "(none)",
+        args.max_parallel_jobs,
+    )
 
     source_script = Path(__file__).resolve()
     survival_script = result_dir / SURVIVAL_SCRIPT_NAME
@@ -1399,8 +1948,46 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
             state,
             result_dir,
             max_sessions=args.max_sessions,
+            model=args.model,
         )
         return 0
+
+    use_parallel = (
+        args.max_parallel_jobs > 1
+        and not args.parallel_worker
+        and not args.no_srun
+        and not in_slurm_allocation()
+    )
+    if in_slurm_allocation() and args.max_parallel_jobs > 1 and not args.parallel_worker:
+        LOGGER.info(
+            "already inside a Slurm allocation; running sequentially on this GPU"
+        )
+    if use_parallel:
+        LOGGER.info(
+            "not inside a Slurm allocation; keeping up to %s one-GPU jobs in flight",
+            args.max_parallel_jobs,
+        )
+        if args.dry_run:
+            log_plan(args, repo, planned)
+            preview = [item for item in planned if item.needs_run][: args.max_parallel_jobs]
+            for index, item in enumerate(preview):
+                LOGGER.info(
+                    "dry-run parallel slot %s would evaluate %s",
+                    index,
+                    run_key(item.branch, item.mode.name),
+                )
+            print_summary(
+                args.branches,
+                modes,
+                state,
+                result_dir,
+                max_sessions=args.max_sessions,
+                model=args.model,
+            )
+            return 0
+        return run_parallel_coordinator(
+            args, repo, result_dir, state_file, store, planned
+        )
 
     needs_allocation = (
         not args.dry_run and not args.no_srun and not in_slurm_allocation()
@@ -1422,6 +2009,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 state,
                 result_dir,
                 max_sessions=args.max_sessions,
+                model=args.model,
             )
             return 0
         copy_survival_script(source_script, result_dir)
@@ -1440,6 +2028,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     state,
                     result_dir,
                     max_sessions=args.max_sessions,
+                    model=args.model,
                 )
                 return 0
 
@@ -1474,6 +2063,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 state,
                 result_dir,
                 max_sessions=args.max_sessions,
+                model=args.model,
             )
             if not pending_after:
                 LOGGER.info("sweep complete")
@@ -1506,6 +2096,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
             state,
             result_dir,
             max_sessions=args.max_sessions,
+            model=args.model,
         )
         return 0
 
@@ -1515,7 +2106,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
     recover_interrupted_runs(args, state, store, result_dir)
     planned = plan_runs(args, state, result_dir)
 
-    if state.original_branch is None:
+    if state.original_branch is None and not args.parallel_worker:
         state.original_branch = current_branch_name(repo)
         state.original_commit = git_output(repo, ["rev-parse", "HEAD"])
         store.save(state)
@@ -1529,17 +2120,23 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
     exit_code = 0
     checked_out: str | None = None
     try:
-        stash_tracked_changes(repo, state, store)
+        if not args.parallel_worker:
+            stash_tracked_changes(repo, state, store)
         for item in planned:
             record = state.record_for(item.branch, item.mode, item.path)
             label = run_key(item.branch, item.mode.name)
             if not item.needs_run:
                 finished, _, payload = inspect_finished_result(
-                    item.path, max_sessions=args.max_sessions, mode=item.mode
+                    item.path,
+                    max_sessions=args.max_sessions,
+                    mode=item.mode,
+                    model=args.model,
                 )
                 if finished and payload is not None:
                     mark_done_from_existing(record, item.path, payload)
-                    store.save(state)
+                    persist_sweep_state(
+                        args, store, state, branch=item.branch, mode=item.mode, record=record
+                    )
                     LOGGER.info(
                         "skipping %s; matching result JSON already exists at %s",
                         label,
@@ -1553,7 +2150,9 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 LOGGER.warning("shutdown requested before starting %s", label)
                 record.status = STATUS_RUNNING
                 record.last_error = "allocation ended before this run started"
-                store.save(state)
+                persist_sweep_state(
+                    args, store, state, branch=item.branch, mode=item.mode, record=record
+                )
                 exit_code = 1
                 break
 
@@ -1566,11 +2165,17 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
             record.result_json = str(item.path)
             record.exit_code = None
             record.last_error = None
-            store.save(state)
+            persist_sweep_state(
+                args, store, state, branch=item.branch, mode=item.mode, record=record
+            )
 
             try:
                 if checked_out != item.branch:
-                    checkout_branch(repo, item.branch)
+                    if args.parallel_worker:
+                        commit = resolve_branch_commit(repo, item.branch)
+                        run_git(repo, ["checkout", "--detach", commit])
+                    else:
+                        checkout_branch(repo, item.branch)
                     checked_out = item.branch
                 replay_script = Path(args.replay_script)
                 if not replay_script.is_absolute():
@@ -1590,7 +2195,9 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 record.end_time = utc_now()
                 record.exit_code = None
                 record.last_error = str(exc)
-                store.save(state)
+                persist_sweep_state(
+                    args, store, state, branch=item.branch, mode=item.mode, record=record
+                )
                 exit_code = 1
                 checked_out = None
                 if _SHUTDOWN_REQUESTED:
@@ -1600,7 +2207,10 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
             record.exit_code = child_exit
             record.end_time = utc_now()
             finished, problem, payload = inspect_finished_result(
-                item.path, max_sessions=args.max_sessions, mode=item.mode
+                item.path,
+                max_sessions=args.max_sessions,
+                mode=item.mode,
+                model=args.model,
             )
 
             if _SHUTDOWN_REQUESTED:
@@ -1610,7 +2220,9 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     f"(exit_code={child_exit})"
                 )
                 LOGGER.warning("%s: %s", label, record.last_error)
-                store.save(state)
+                persist_sweep_state(
+                    args, store, state, branch=item.branch, mode=item.mode, record=record
+                )
                 exit_code = 1
                 break
 
@@ -1621,7 +2233,9 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     f"(exit_code={child_exit})"
                 )
                 LOGGER.error("%s failed: %s", label, record.last_error)
-                store.save(state)
+                persist_sweep_state(
+                    args, store, state, branch=item.branch, mode=item.mode, record=record
+                )
                 exit_code = 1
                 continue
 
@@ -1645,13 +2259,16 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 LOGGER.error("%s failed: %s", label, record.last_error)
                 LOGGER.info("continuing with the next run after failure of %s", label)
                 exit_code = 1
-            store.save(state)
+            persist_sweep_state(
+                args, store, state, branch=item.branch, mode=item.mode, record=record
+            )
     finally:
-        try:
-            restore_original_checkout(repo, state, store)
-        except Exception:
-            LOGGER.exception("failed to restore the original git checkout")
-            exit_code = 1
+        if not args.parallel_worker:
+            try:
+                restore_original_checkout(repo, state, store)
+            except Exception:
+                LOGGER.exception("failed to restore the original git checkout")
+                exit_code = 1
 
     state = store.load()
     print_summary(
@@ -1660,6 +2277,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
         state,
         result_dir,
         max_sessions=args.max_sessions,
+        model=args.model,
     )
     remaining = [
         run_key(item.branch, item.mode.name)

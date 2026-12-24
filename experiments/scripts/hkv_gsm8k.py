@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import math
 import re
 from collections.abc import Mapping
@@ -17,6 +18,7 @@ from typing import Any, Iterable, Sequence
 
 BLOCK_SIZE = 16
 INVALID_ANSWER = -9999999
+LOGGER = logging.getLogger(__name__)
 RESULT_SCHEMA_VERSION = "hkv-gsm8k-resume-quality-1.0"
 DEFAULT_BALLAST_SAFETY_MARGIN_BLOCKS = 16
 DEFAULT_BALLAST_GENERATION_TOKENS = 1
@@ -138,27 +140,39 @@ def load_gsm8k_jsonl(path: Path) -> list[dict[str, Any]]:
     return records
 
 
-# Number after ####, or the last number if that marker is absent.
 # "2", "2.0", and "2.00" all become 2.0 so they compare equal to gold 2.
+# Thousands separators (``2,125``) are part of a clean integer; official
+# GSM8K writes some answers that way.
 _ANSWER_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+_CLEAN_MARKER_ANSWER = re.compile(
+    r"[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?"
+)
 
 
 def get_answer_value(answer_str: str) -> float | int:
     """Extract a numeric answer. ``2``, ``2.0``, and ``2.00`` all become 2.0.
 
-    The number after the last ``####`` wins. Without that marker, the last
-    number in the string is used. ``INVALID_ANSWER`` means extraction failed.
+    The text after the last ``####`` wins, and it must be only a clean
+    integer or simple decimal. Without that marker, the last number in the
+    string is used. ``INVALID_ANSWER`` means extraction failed.
     """
-    answer_str = answer_str.replace(",", "")
     if "####" in answer_str:
-        tail = answer_str.rsplit("####", maxsplit=1)[-1]
-        numbers = _ANSWER_NUMBER.findall(tail)
-        token = numbers[0] if numbers else None
+        # Last #### + numeric check: ignore earlier markers, then accept
+        # the stripped tail only when the whole tail is a clean number.
+        tail = answer_str.rsplit("####", maxsplit=1)[-1].strip()
+        if _CLEAN_MARKER_ANSWER.fullmatch(tail) is None:
+            LOGGER.warning(
+                "GSM8K answer after the last #### is not a clean number: %r; "
+                "treating this example as invalid",
+                tail,
+            )
+            return INVALID_ANSWER
+        token = tail.replace(",", "")
     else:
-        numbers = _ANSWER_NUMBER.findall(answer_str)
+        numbers = _ANSWER_NUMBER.findall(answer_str.replace(",", ""))
         token = numbers[-1] if numbers else None
-    if token is None:
-        return INVALID_ANSWER
+        if token is None:
+            return INVALID_ANSWER
     try:
         return float(token)
     except ValueError:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -156,6 +157,25 @@ def test_decimal_text_matches_integer_gold_and_records_error():
     assert summary["median_absolute_error"] == pytest.approx(0.25)
     assert summary["fraction_within_1"] == pytest.approx(1.0)
     assert summary["fraction_within_0.1"] == pytest.approx(0.5)
+
+
+def test_score_uses_last_hash_marker_and_rejects_non_numeric(caplog):
+    judged = score_completed_text("#### 42", 42)
+    assert judged["extracted_value"] == 42.0
+    assert judged["exact_match"] is True
+    assert judged["parse_failure"] is False
+    multi = score_completed_text("draft #### 9\n#### 42", 42)
+    assert multi["extracted_value"] == 42.0
+    assert multi["exact_match"] is True
+    with caplog.at_level(logging.WARNING):
+        bad = score_completed_text("#### not a number", 42)
+        hex_tail = score_completed_text("#### 0x2a", 0)
+    assert bad["parse_failure"] is True
+    assert bad["exact_match"] is False
+    assert bad["absolute_error"] is None
+    assert hex_tail["parse_failure"] is True
+    assert hex_tail["exact_match"] is False
+    assert "not a clean number" in caplog.text
 
 
 def test_exact_match_uses_completed_closing_text_only():

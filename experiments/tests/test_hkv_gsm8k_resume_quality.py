@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import os
 from argparse import Namespace
@@ -15,6 +16,7 @@ from experiments.scripts.hkv_gsm8k import (
     DEFAULT_BALLAST_SAFETY_MARGIN_BLOCKS,
     EXCLUSION_NO_RESUMED_MIXED_READ,
     EXCLUSION_NOT_WARM_BEFORE_RESUME,
+    INVALID_ANSWER,
     TURN2_TEXT,
     PromptPlan,
     SessionQuality,
@@ -184,6 +186,26 @@ def test_answer_extraction_and_parse_failure():
     extracted, failed, match = score_generated_text("The answer is #### 18", 18)
     assert extracted == 18 and not failed and match
     extracted, failed, match = score_generated_text("no number here", 18)
+    assert failed and not match
+
+
+def test_last_hash_marker_requires_a_clean_number(caplog):
+    """Last #### wins, and the tail must be only an integer or decimal."""
+    assert get_answer_value("#### 42") == 42
+    assert get_answer_value("draft #### 7\n#### 42") == 42
+    assert get_answer_value("#### 2,125") == 2125
+    with caplog.at_level(logging.WARNING):
+        assert get_answer_value("#### not a number") == INVALID_ANSWER
+        # A hex tail must not be parsed as 0 and then exact-match gold 0.
+        assert get_answer_value("#### 0x2a") == INVALID_ANSWER
+    assert "not a clean number" in caplog.text
+    extracted, failed, match = score_generated_text("#### 42", 42)
+    assert extracted == 42 and not failed and match
+    extracted, failed, match = score_generated_text("see #### 1\n#### 42", 42)
+    assert extracted == 42 and not failed and match
+    extracted, failed, match = score_generated_text("#### not a number", 42)
+    assert extracted == INVALID_ANSWER and failed and not match
+    extracted, failed, match = score_generated_text("#### 0x10", 0)
     assert failed and not match
 
 
