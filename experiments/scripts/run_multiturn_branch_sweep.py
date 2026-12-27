@@ -1591,6 +1591,57 @@ def link_native_artifacts(source_repo: Path, worktree: Path) -> None:
         destination.symlink_to(artifact)
 
 
+def copy_missing_vllm_files(source_repo: Path, worktree: Path) -> None:
+    """Copy gitignored vLLM sources that worktree checkouts omit.
+
+    The repository ignore rule ``token*`` hides files such as
+    ``vllm/renderers/inputs/tokenize.py``. Sequential runs see those files in
+    the main checkout; worktrees do not.
+    """
+    source_vllm = source_repo / "external" / "vllm"
+    dest_vllm = worktree / "external" / "vllm"
+    if not source_vllm.is_dir() or not dest_vllm.is_dir():
+        return
+    copied = 0
+    for source in source_vllm.rglob("*"):
+        if not source.is_file():
+            continue
+        if "__pycache__" in source.parts or source.suffix in {".pyc", ".pyo"}:
+            continue
+        relative = source.relative_to(source_vllm)
+        destination = dest_vllm / relative
+        if destination.exists() or destination.is_symlink():
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        copied += 1
+    if copied:
+        LOGGER.info("copied %s missing vLLM files into %s", copied, worktree)
+
+
+RUNTIME_INPUT_DIRS: tuple[str, ...] = ("datasets",)
+
+
+def link_runtime_inputs(source_repo: Path, worktree: Path) -> None:
+    """Expose gitignored datasets that worktrees do not contain."""
+    for name in RUNTIME_INPUT_DIRS:
+        source = source_repo / name
+        destination = worktree / name
+        if not source.exists():
+            continue
+        if destination.is_symlink() or destination.exists():
+            continue
+        destination.symlink_to(source)
+        LOGGER.info("linked %s -> %s", destination, source)
+
+
+def infer_source_repo(result_dir: Path) -> Path | None:
+    for candidate in (result_dir, *result_dir.parents):
+        if (candidate / ".git").exists() and (candidate / "experiments").is_dir():
+            return candidate
+    return None
+
+
 def resolve_branch_commit(repo: Path, branch: str) -> str:
     """Fetch ``branch`` and return the commit a worktree should evaluate."""
     LOGGER.info("fetching origin for branch %s", branch)
@@ -1646,6 +1697,8 @@ def ensure_slot_worktree(
             "worktree checkout left tracked files dirty: " + ", ".join(leftover)
         )
     link_native_artifacts(repo, worktree)
+    copy_missing_vllm_files(repo, worktree)
+    link_runtime_inputs(repo, worktree)
 
 
 def worker_cli_args(
@@ -2174,6 +2227,11 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     if args.parallel_worker:
                         commit = resolve_branch_commit(repo, item.branch)
                         run_git(repo, ["checkout", "--detach", commit])
+                        source_repo = infer_source_repo(item.path.parent)
+                        if source_repo is not None:
+                            link_native_artifacts(source_repo, repo)
+                            copy_missing_vllm_files(source_repo, repo)
+                            link_runtime_inputs(source_repo, repo)
                     else:
                         checkout_branch(repo, item.branch)
                     checked_out = item.branch

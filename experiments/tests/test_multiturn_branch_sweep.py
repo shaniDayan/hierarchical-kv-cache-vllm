@@ -1,0 +1,199 @@
+from __future__ import annotations
+
+from argparse import Namespace
+from pathlib import Path
+
+from experiments.scripts.run_multiturn_branch_sweep import (
+    ALL_HOT,
+    DEFAULT_MODEL,
+    LAMBDA_MAX_PARALLEL_JOBS,
+    LAMBDA_PROJECT_ACCOUNT,
+    MODE_BY_NAME,
+    default_max_parallel_jobs,
+    default_result_dir_for_model,
+    default_slurm_account,
+    copy_missing_vllm_files,
+    infer_source_repo,
+    link_runtime_inputs,
+    parse_args,
+    replay_command,
+    srun_command,
+    validate_result_payload,
+)
+from experiments.scripts.run_multiturn_campaigns import (
+    default_campaigns,
+    parse_args as parse_campaign_args,
+    sweep_command,
+)
+
+
+def test_lambda_defaults_use_project_account_and_three_jobs(monkeypatch):
+    monkeypatch.setattr(
+        "experiments.scripts.run_multiturn_branch_sweep.on_lambda_cluster",
+        lambda: True,
+    )
+    monkeypatch.delenv("SLURM_ACCOUNT", raising=False)
+    assert default_slurm_account() == LAMBDA_PROJECT_ACCOUNT
+    assert default_max_parallel_jobs(LAMBDA_PROJECT_ACCOUNT) == LAMBDA_MAX_PARALLEL_JOBS
+    args = parse_args([])
+    assert args.account == LAMBDA_PROJECT_ACCOUNT
+    assert args.max_parallel_jobs == LAMBDA_MAX_PARALLEL_JOBS
+    campaign_args = parse_campaign_args([])
+    assert campaign_args.account == LAMBDA_PROJECT_ACCOUNT
+    assert campaign_args.max_parallel_jobs == LAMBDA_MAX_PARALLEL_JOBS
+
+
+def test_sequential_fallback_flags_are_preserved(monkeypatch):
+    monkeypatch.setattr(
+        "experiments.scripts.run_multiturn_branch_sweep.on_lambda_cluster",
+        lambda: True,
+    )
+    args = parse_args(
+        [
+            "--account",
+            "02360370-win26",
+            "--max-parallel-jobs",
+            "1",
+            "--qos",
+            "courseqos",
+        ]
+    )
+    assert args.account == "02360370-win26"
+    assert args.max_parallel_jobs == 1
+    command = srun_command(args, Path("sweep.py"), ["--dry-run"])
+    assert "--account=02360370-win26" in command
+    assert "--qos=courseqos" in command
+    assert "--gres=gpu:1" in command
+
+
+def test_replay_command_passes_model_and_keeps_budget(tmp_path):
+    args = parse_args(
+        [
+            "--model",
+            "Qwen/Qwen3-1.7B",
+            "--max-parallel-jobs",
+            "1",
+            "--no-srun",
+        ]
+    )
+    command = replay_command(
+        args,
+        tmp_path,
+        MODE_BY_NAME["mixed-int8"],
+        tmp_path / "main_mixed_int8.json",
+    )
+    assert command[command.index("--model") + 1] == "Qwen/Qwen3-1.7B"
+    assert command[command.index("--total-kv-budget-bytes") + 1] == "3758096384"
+    assert command[command.index("--warm-pool-blocks") + 1] == "1024"
+    assert command[command.index("--demotion-start-utilization") + 1] == "0.70"
+    assert command[command.index("--demotion-stop-utilization") + 1] == "0.55"
+
+
+def test_finished_json_must_match_requested_model():
+    payload = {
+        "accuracy_exact_match": 0.5,
+        "completed_sessions": 200,
+        "selected_sessions": 200,
+        "kv_mode": "all-hot",
+        "schema_version": "gsm8k-multiturn-replay-1.0",
+        "termination": {"timed_out": False, "status": "completed"},
+        "validation": {"passed": True},
+        "warm_dtype": None,
+        "model": "Qwen/Qwen3-0.6B",
+    }
+    mode = MODE_BY_NAME[ALL_HOT]
+    assert (
+        validate_result_payload(
+            payload, max_sessions=200, mode=mode, model=DEFAULT_MODEL
+        )
+        is None
+    )
+    problem = validate_result_payload(
+        payload, max_sessions=200, mode=mode, model="Qwen/Qwen3-1.7B"
+    )
+    assert problem is not None
+    assert "expected 'Qwen/Qwen3-1.7B'" in problem
+
+
+def test_non_default_model_uses_a_separate_result_directory(tmp_path):
+    default_dir = default_result_dir_for_model(tmp_path, DEFAULT_MODEL)
+    other_dir = default_result_dir_for_model(tmp_path, "Qwen/Qwen3-1.7B")
+    assert default_dir == tmp_path / "experiments/results/gsm8k_multiturn"
+    assert other_dir != default_dir
+    campaigns = default_campaigns(tmp_path, ["main"], "Qwen/Qwen3-1.7B")
+    assert campaigns["finish-1024"].result_dir == other_dir
+    assert "Qwen_Qwen3-1.7B" in str(campaigns["warm-512"].result_dir)
+
+
+def test_campaign_sweep_command_forwards_parallel_and_model_flags(tmp_path):
+    args = parse_campaign_args(
+        [
+            "--model",
+            "Qwen/Qwen3-1.7B",
+            "--max-parallel-jobs",
+            "3",
+            "--account",
+            "proj-27w",
+            "--dry-run",
+        ]
+    )
+    campaign = default_campaigns(tmp_path, ["main"], args.model)["finish-1024"]
+    command = sweep_command(args, tmp_path, campaign)
+    assert command[command.index("--model") + 1] == "Qwen/Qwen3-1.7B"
+    assert command[command.index("--max-parallel-jobs") + 1] == "3"
+    assert command[command.index("--account") + 1] == "proj-27w"
+    assert "--dry-run" in command
+
+
+def test_srun_command_includes_project_account():
+    args = Namespace(
+        partition="all",
+        gres="gpu:1",
+        time="24:00:00",
+        mem="32G",
+        cpus_per_task=2,
+        job_name="gsm8k-branch-sweep",
+        account="proj-27w",
+        qos="",
+        nodelist="",
+        exclude="",
+        constraint="",
+        srun_extra=[],
+        python="python",
+    )
+    command = srun_command(args, Path("sweep.py"), [])
+    assert command[:2] == ["srun", "--partition=all"]
+    assert "--account=proj-27w" in command
+
+
+def test_worktree_gets_gitignored_datasets_symlink(tmp_path):
+    source = tmp_path / "repo"
+    worktree = tmp_path / "slot0"
+    dataset = source / "datasets" / "gsm8k_multiturn" / "timed"
+    dataset.mkdir(parents=True)
+    timed = dataset / "gsm8k_multiturn_test.jsonl"
+    timed.write_text("{}\n", encoding="utf-8")
+    (source / ".git").mkdir()
+    (source / "experiments").mkdir()
+    worktree.mkdir()
+    link_runtime_inputs(source, worktree)
+    linked = worktree / "datasets" / "gsm8k_multiturn" / "timed" / "gsm8k_multiturn_test.jsonl"
+    assert linked.is_file()
+    assert linked.read_text(encoding="utf-8") == "{}\n"
+    result_dir = source / "experiments" / "results" / "smoke"
+    result_dir.mkdir(parents=True)
+    assert infer_source_repo(result_dir) == source
+
+
+def test_worktree_copies_gitignored_tokenize_module(tmp_path):
+    source = tmp_path / "repo"
+    worktree = tmp_path / "slot0"
+    source_file = source / "external" / "vllm" / "vllm" / "renderers" / "inputs" / "tokenize.py"
+    source_file.parent.mkdir(parents=True)
+    source_file.write_text("TOKENIZE = True\n", encoding="utf-8")
+    dest_dir = worktree / "external" / "vllm" / "vllm" / "renderers" / "inputs"
+    dest_dir.mkdir(parents=True)
+    copy_missing_vllm_files(source, worktree)
+    copied = dest_dir / "tokenize.py"
+    assert copied.is_file()
+    assert copied.read_text(encoding="utf-8") == "TOKENIZE = True\n"

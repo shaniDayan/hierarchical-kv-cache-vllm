@@ -54,7 +54,9 @@ tensorboard/
 *.pem
 *.key
 credentials*
-token*
+# Keep root-level secret files ignored without hiding vLLM sources named
+# tokenize.py, token_classify.md, and similar.
+/token*
 
 # IDE and OS
 .vscode/
