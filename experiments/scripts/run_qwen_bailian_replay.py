@@ -41,6 +41,11 @@ BLOCK_SIZE = 16
 DEFAULT_MAX_NUM_SEQS = 128
 KV_MEMORY_FORMULA_VERSION = "qwen3-0.6b-hkv-persistent-v2"
 SUPPORTED_BUDGET_MODEL = "Qwen/Qwen3-0.6B"
+# Qwen3-1.7B uses the same KV layout as 0.6B: 28 layers, 8 KV heads, head_dim 128.
+SUPPORTED_BUDGET_MODELS = (
+    "Qwen/Qwen3-0.6B",
+    "Qwen/Qwen3-1.7B",
+)
 QWEN_ATTENTION_LAYERS = 28
 QWEN_KV_HEADS = 8
 QWEN_HEAD_DIM = 128
@@ -127,10 +132,10 @@ def warm_slot_table_storage_bytes(
 
 
 def _validate_explicit_budget_layout(args: argparse.Namespace) -> None:
-    if args.model != SUPPORTED_BUDGET_MODEL:
+    if args.model not in SUPPORTED_BUDGET_MODELS:
         raise ValueError(
             "explicit persistent KV budgeting supports only "
-            f"{SUPPORTED_BUDGET_MODEL}; got {args.model}"
+            f"{', '.join(SUPPORTED_BUDGET_MODELS)}; got {args.model}"
         )
     if (
         MODEL_DTYPE != "float16"
@@ -156,7 +161,7 @@ def derive_persistent_kv_budget(args: argparse.Namespace) -> dict[str, Any]:
     total_budget = args.total_kv_budget_bytes
     layout = {
         "formula_version": KV_MEMORY_FORMULA_VERSION,
-        "model": SUPPORTED_BUDGET_MODEL,
+        "model": args.model,
         "attention_layers": QWEN_ATTENTION_LAYERS,
         "kv_heads": QWEN_KV_HEADS,
         "head_dimension": QWEN_HEAD_DIM,
