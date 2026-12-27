@@ -646,6 +646,27 @@ def test_unsupported_model_is_rejected_for_explicit_budget():
         )
 
 
+def test_qwen3_1_7b_is_accepted_for_explicit_budget():
+    shared = dict(
+        total_kv_budget_bytes=3758096384,
+        max_model_len=9216,
+        max_num_seqs=2048,
+    )
+    budget_06 = derive_persistent_kv_budget(
+        make_replay_args(model="Qwen/Qwen3-0.6B", **shared)
+    )
+    budget_17 = derive_persistent_kv_budget(
+        make_replay_args(model="Qwen/Qwen3-1.7B", **shared)
+    )
+    assert budget_17["layout"]["model"] == "Qwen/Qwen3-1.7B"
+    assert budget_17["total_kv_budget_bytes"] == 3758096384
+    assert budget_17["derived_num_gpu_blocks"] == budget_06["derived_num_gpu_blocks"]
+    assert (
+        budget_17["derived_actual_persistent_kv_bytes"]
+        == budget_06["derived_actual_persistent_kv_bytes"]
+    )
+
+
 def test_unique_storage_accounting_does_not_double_count_views():
     torch = pytest.importorskip("torch")
     hot = torch.zeros(32, dtype=torch.uint8)
