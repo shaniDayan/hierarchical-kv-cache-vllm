@@ -1601,6 +1601,8 @@ def test_run_session_with_fake_engine():
         assert engine.base_max_tokens == 2
         assert engine.received_inputs[0].sampling_params.max_tokens == 1
         assert engine.received_inputs[1].sampling_params.max_tokens == 2
+        assert engine.received_inputs[0].sampling_params.temperature == 0.0
+        assert engine.received_inputs[1].sampling_params.temperature == 0.0
         assert session_result.completed_turns == 2
         assert session_result.generated_tokens == 3
         assert session_result.evicted is False
@@ -1637,6 +1639,51 @@ def test_run_session_with_fake_engine():
 
         # Validate overall session timing
         assert validate_timing_and_turns([session_result]) == []
+
+    asyncio.run(_test())
+
+
+def test_run_session_forwards_temperature_to_sampling_params():
+    async def _test():
+        class FakeEngine:
+            def __init__(self):
+                self.received_inputs = []
+
+            async def generate(self, input_gen, base_params, session_id):
+                del session_id
+                self.base_temperature = base_params.temperature
+                inp = await anext(input_gen)
+                self.received_inputs.append(inp)
+                yield SimpleNamespace(
+                    outputs=[SimpleNamespace(token_ids=[101], finish_reason="stop")]
+                )
+
+        turns = [
+            ReplayTurn(
+                session_id="gsm8k-0",
+                root_chat_id=0,
+                chat_id=0,
+                parent_chat_id=-1,
+                turn=1,
+                send_at_seconds=0.0,
+                input_length=4,
+                trace_output_length=1,
+                delta_token_ids=(10, 11, 12, 13),
+            ),
+        ]
+        engine = FakeEngine()
+        await run_session(
+            engine,
+            turns,
+            time.perf_counter(),
+            seed=0,
+            max_tokens_per_turn=8,
+            per_turn_max_tokens=[8],
+            ignore_eos=False,
+            temperature=0.3,
+        )
+        assert engine.base_temperature == 0.3
+        assert engine.received_inputs[0].sampling_params.temperature == 0.3
 
     asyncio.run(_test())
 

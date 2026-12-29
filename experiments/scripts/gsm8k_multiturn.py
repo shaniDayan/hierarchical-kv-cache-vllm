@@ -13,10 +13,16 @@ offsets are in trace seconds. The runner multiplies by ``--time-scale``.
 The default scale for this workload is 1, so the stored gaps are used as
 real seconds.
 
-A closing user turn is appended after the dataset turns. It asks for the
-original problem's numeric answer and is the only turn that is scored. The
-dataset's assistant messages are labels, not prompts, so the gold number is
-not copied into the context.
+A closing user turn is appended after the dataset turns. It restates the
+official GSM8K question, asks for that problem's numeric answer, and is the
+only turn that is scored. The dataset's assistant messages are labels, not
+prompts, so the gold number is not copied into the context.
+
+Turn 1 is tokenized with the model chat template. Every later user turn is
+tokenized as a chat continuation: close is assumed after the previous
+assistant EOS, then a new user message and a generation prompt. The replay
+inserts EOS before that continuation when the previous turn stopped without
+emitting it.
 """
 
 from __future__ import annotations
@@ -57,6 +63,8 @@ SCORING_TURN_TEXT = (
     "Show brief reasoning and put the numeric answer on its own line "
     "as #### <number>."
 )
+CONTINUATION_PREFIX_USER = "continuation-prefix-user"
+CONTINUATION_PREFIX_ASSISTANT = "continuation-prefix-assistant"
 DATASET_TURN_KIND = "dataset"
 SCORING_TURN_KIND = "scoring"
 
@@ -330,20 +338,32 @@ def scheduled_send_seconds(
     return relative * time_scale
 
 
+def scoring_turn_text(original_question: str | None = None) -> str:
+    if original_question:
+        question = str(original_question).strip()
+        return (
+            "Now solve the original problem and give its final numeric answer.\n\n"
+            f"Question: {question}\n\n"
+            "Show brief reasoning and put the numeric answer on its own line "
+            "as #### <number>."
+        )
+    return SCORING_TURN_TEXT
+
+
 def render_turn_text(turn: dict[str, Any]) -> str:
-    if turn["kind"] == SCORING_TURN_KIND:
-        return f"\n{SCORING_TURN_TEXT}\n"
     content = str(turn["content"]).strip()
+    if turn["kind"] == SCORING_TURN_KIND:
+        return content
     if int(turn["turn"]) == 1:
-        return f"{FIRST_TURN_INSTRUCTION}\n\nQuestion: {content}\n"
-    return f"\nQuestion: {content}\n"
+        return f"{FIRST_TURN_INSTRUCTION}\n\nQuestion: {content}"
+    return f"Question: {content}"
 
 
 def tokenize_turn(tokenizer: Any, turn: dict[str, Any]) -> tuple[int, ...]:
     text = render_turn_text(turn)
     if int(turn["turn"]) == 1:
         return _tokenize_opening_user(tokenizer, text)
-    return normalize_token_ids(tokenizer.encode(text, add_special_tokens=False))
+    return _tokenize_later_user(tokenizer, text)
 
 
 def _tokenize_opening_user(tokenizer: Any, user_text: str) -> tuple[int, ...]:
@@ -365,6 +385,101 @@ def _tokenize_opening_user(tokenizer: Any, user_text: str) -> tuple[int, ...]:
             )
         return normalize_token_ids(token_ids)
     return normalize_token_ids(tokenizer.encode(user_text))
+
+
+def _apply_chat_template(
+    tokenizer: Any,
+    messages: list[dict[str, str]],
+    *,
+    tokenize: bool,
+    add_generation_prompt: bool,
+) -> Any:
+    apply = getattr(tokenizer, "apply_chat_template", None)
+    if not callable(apply):
+        raise TypeError("tokenizer has no apply_chat_template")
+    try:
+        return apply(
+            messages,
+            tokenize=tokenize,
+            add_generation_prompt=add_generation_prompt,
+            enable_thinking=False,
+        )
+    except TypeError:
+        return apply(
+            messages,
+            tokenize=tokenize,
+            add_generation_prompt=add_generation_prompt,
+        )
+
+
+def _tokenize_later_user(tokenizer: Any, user_text: str) -> tuple[int, ...]:
+    """Chat continuation after a finished assistant turn.
+
+    The returned ids start with the newline that follows ``<|im_end|>``.
+    They do not repeat that EOS token. The live replay adds EOS first when
+    the previous generation stopped without emitting it.
+    """
+    apply = getattr(tokenizer, "apply_chat_template", None)
+    if not callable(apply):
+        return normalize_token_ids(
+            tokenizer.encode(user_text, add_special_tokens=False)
+        )
+    rendered = _apply_chat_template(
+        tokenizer,
+        [
+            {"role": "user", "content": CONTINUATION_PREFIX_USER},
+            {"role": "assistant", "content": CONTINUATION_PREFIX_ASSISTANT},
+            {"role": "user", "content": user_text},
+        ],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    marker = f"{CONTINUATION_PREFIX_ASSISTANT}<|im_end|>"
+    rendered_text = str(rendered)
+    marker_at = rendered_text.find(marker)
+    if marker_at < 0:
+        raise ValueError(
+            "chat template continuation is missing the assistant close marker"
+        )
+    suffix = rendered_text[marker_at + len(marker) :]
+    if not suffix:
+        raise ValueError("chat template continuation suffix is empty")
+    return normalize_token_ids(
+        tokenizer.encode(suffix, add_special_tokens=False)
+    )
+
+
+def official_questions(split: str, gsm8k_dir: Path = DEFAULT_GSM8K_DIR) -> list[str]:
+    path = Path(gsm8k_dir) / f"{split}.jsonl"
+    return [str(record["question"]) for record in load_gsm8k_jsonl(path)]
+
+
+def attach_original_questions(
+    conversations: Sequence[dict[str, Any]],
+    *,
+    gsm8k_dir: Path = DEFAULT_GSM8K_DIR,
+) -> None:
+    """Restate the official GSM8K question on each scored closing turn."""
+    questions_by_split: dict[str, list[str]] = {}
+    for conversation in conversations:
+        split = str(conversation["split"])
+        if split not in questions_by_split:
+            questions_by_split[split] = official_questions(split, gsm8k_dir)
+        source_index = int(conversation["source_index"])
+        questions = questions_by_split[split]
+        if source_index < 0 or source_index >= len(questions):
+            raise ValueError(
+                f"{conversation['session_id']} source_index {source_index} "
+                f"is outside the official {split} GSM8K split"
+            )
+        original_question = questions[source_index]
+        conversation["original_question"] = original_question
+        scoring_turn = conversation["turns"][-1]
+        if scoring_turn.get("kind") != SCORING_TURN_KIND:
+            raise ValueError(
+                f"{conversation['session_id']} does not end with the scoring turn"
+            )
+        scoring_turn["content"] = scoring_turn_text(original_question)
 
 
 def build_replay_turns(

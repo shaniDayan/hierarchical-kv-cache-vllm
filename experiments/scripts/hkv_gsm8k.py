@@ -6,10 +6,12 @@ construction, extraction, pairing, and capacity preflight.
 
 from __future__ import annotations
 
+import ast
 import hashlib
 import json
 import logging
 import math
+import operator
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
@@ -142,32 +144,230 @@ def load_gsm8k_jsonl(path: Path) -> list[dict[str, Any]]:
 
 # "2", "2.0", and "2.00" all become 2.0 so they compare equal to gold 2.
 # Thousands separators (``2,125``) are part of a clean integer; official
-# GSM8K writes some answers that way.
-_ANSWER_NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
-_CLEAN_MARKER_ANSWER = re.compile(
-    r"[+-]?(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?"
+# GSM8K writes some answers that way. Leading-dot decimals (``.5``) and
+# space-grouped thousands (``1 000``) are accepted when the grouping is
+# unambiguous.
+_ANSWER_NUMBER = re.compile(r"-?(?:\d+(?:\.\d+)?|\.\d+)")
+_INTEGER_WITH_SEPARATORS = (
+    r"(?:\d{1,3}(?:,\d{3})+|\d{1,3}(?: \d{3})+|\d+)"
 )
+_CLEAN_MARKER_ANSWER = re.compile(
+    rf"[+-]?(?:{_INTEGER_WITH_SEPARATORS}(?:\.\d+)?|\.\d+)"
+)
+# After a clean number, leftover units or short remarks may follow.
+# A letter glued to the number (``4S``, ``0.9x``, ``0x2a``) is not leftover
+# wording; it is still rejected. An operator after the number (``2 + C``)
+# is an unfinished expression, not a finished answer.
+_LEADING_NUMBER_THEN_WORDS = re.compile(
+    rf"([+-]?(?:{_INTEGER_WITH_SEPARATORS}(?:\.\d+)?|\.\d+))"
+    r"(?:\s+|[.,;:!?]+(?:\s+|$))"
+    r"(?![+\-*/])"
+    r".+",
+    re.DOTALL,
+)
+_SIMPLE_ARITHMETIC = re.compile(r"[0-9+\-*/().,\s]+")
+_ANSWER_TAG = re.compile(r"</?answer>", re.IGNORECASE)
+_ANSWER_PREFIX = re.compile(
+    r"^(?:the\s+)?(?:final\s+)?answer(?:\s+is)?\s*[:\-]?\s*",
+    re.IGNORECASE,
+)
+_PAREN_CLEAN_NUMBER = re.compile(
+    rf"\(\s*({_CLEAN_MARKER_ANSWER.pattern})\s*\)"
+)
+_ARITHMETIC_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
+
+
+def _strip_math_wrappers(text: str) -> str:
+    """Remove currency and LaTeX wrappers that still leave one answer."""
+    text = text.strip().strip("$").strip()
+    text = text.replace("$$", " ").strip()
+    boxed = re.fullmatch(r"\\boxed\{(.*)\}", text, flags=re.DOTALL)
+    if boxed is not None:
+        text = boxed.group(1).strip()
+    # Truncated ``\boxed{1000}`` tails often keep a trailing ``}`` or ``}$``.
+    text = text.strip().rstrip("}").strip().strip("$").strip()
+    return text
+
+
+def _strip_leading_answer_punct(text: str) -> str:
+    """Drop leading punctuation that is not part of a decimal number.
+
+    ``: 42``, ``, 42``, and ``. 42`` become ``42``. ``.5`` stays a decimal.
+    """
+    text = text.strip()
+    while text:
+        first = text[0]
+        if first in ":;,!?":
+            text = text[1:].lstrip()
+            continue
+        if first == "." and (len(text) == 1 or not text[1].isdigit()):
+            text = text[1:].lstrip()
+            continue
+        break
+    return text
+
+
+def _strip_answer_phrases(text: str) -> str:
+    """Remove short answer labels that still leave one numeric value.
+
+    ``answer: 42``, ``The final answer is 42``, and ``18</answer>`` keep the
+    number. Prefix stripping runs before math-wrapper cleanup so a tail such
+    as ``Final Answer: $$\\boxed{7}$$`` is not damaged by ``strip('$')``.
+    """
+    previous = None
+    while text != previous:
+        previous = text
+        text = _ANSWER_TAG.sub(" ", text).strip()
+        text = _strip_leading_answer_punct(text)
+        stripped = _ANSWER_PREFIX.sub("", text, count=1).strip()
+        if stripped != text:
+            text = _strip_leading_answer_punct(stripped)
+    return text
+
+
+def _canonical_number_token(token: str) -> str:
+    """Turn a clean marker number into a ``float()``-ready token."""
+    return token.replace(",", "").replace(" ", "")
+
+
+def _normalize_marker_tail(tail: str) -> str:
+    """Strip wrappers that still leave one numeric GSM8K answer.
+
+    Models often copy the prompt form ``#### <number>`` or wrap the value as
+    ``#### <18>``. Trailing punctuation, currency marks, and surrounding
+    whitespace are ignored.
+
+    Additional patterns accepted after that cleanup:
+    - LaTeX leftovers such as ``$ \\boxed{2} $``, ``1000}``, and ``2.18}$``
+    - a wrapped number with leftover units, such as ``<80> miles.``
+    - a placeholder followed by the value, such as ``<number>\\n40\\n</number>``
+    - short answer phrases, such as ``answer: 42`` and ``The final answer is 42``
+    - leading punctuation, such as ``: 42`` and ``. 42``
+    - XML leftovers such as ``18</answer>``
+
+    Bare placeholders (``#### <number>``) still leave no number. Simple
+    arithmetic and leftover words are handled after this cleanup.
+    """
+    text = _strip_answer_phrases(tail)
+    text = text.rstrip(".,;:!?").strip()
+    text = _strip_math_wrappers(text)
+    if text.startswith("<") and ">" in text:
+        inner, _, rest = text[1:].partition(">")
+        inner = inner.strip()
+        rest = rest.strip().lstrip(".,;:!?").strip()
+        rest = rest.replace("</number>", " ").strip()
+        rest = _ANSWER_TAG.sub(" ", rest).strip()
+        if inner.lower() == "number":
+            text = rest
+        elif rest == "" or rest.replace(",", "") == inner.replace(",", ""):
+            # ``<18>``, ``<3240>.``, and ``<1> 1`` all name one number.
+            text = inner
+        elif _CLEAN_MARKER_ANSWER.fullmatch(inner) is not None:
+            # ``<80> miles.`` still names 80; leftover units are ignored.
+            text = inner
+        elif rest == "" or _SIMPLE_ARITHMETIC.fullmatch(inner) is not None:
+            text = inner
+    text = text.rstrip(".,;:!?").strip()
+    text = _strip_math_wrappers(text)
+    text = text.replace("</number>", " ").strip()
+    text = _ANSWER_TAG.sub(" ", text).strip()
+    text = _strip_answer_phrases(text)
+    text = text.rstrip(".,;:!?").strip()
+    text = _strip_math_wrappers(text)
+    parenthesized = _PAREN_CLEAN_NUMBER.fullmatch(text)
+    if parenthesized is not None:
+        text = parenthesized.group(1)
+    return text
+
+
+def _eval_arithmetic_node(node: ast.AST) -> float:
+    if isinstance(node, ast.Expression):
+        return _eval_arithmetic_node(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return float(node.value)
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _ARITHMETIC_OPS:
+        return float(_ARITHMETIC_OPS[type(node.op)](_eval_arithmetic_node(node.operand)))
+    if isinstance(node, ast.BinOp) and type(node.op) in _ARITHMETIC_OPS:
+        left = _eval_arithmetic_node(node.left)
+        right = _eval_arithmetic_node(node.right)
+        if isinstance(node.op, ast.Div) and right == 0:
+            raise ValueError("division by zero")
+        return float(_ARITHMETIC_OPS[type(node.op)](left, right))
+    raise ValueError("unsupported arithmetic")
+
+
+def _eval_simple_arithmetic(text: str) -> float | None:
+    """Evaluate a tail that is only numbers and ``+ - * / ( )``.
+
+    ``40*10*1.2`` and ``7.50 + 1.50 + 1.00`` become their numeric value.
+    Names, hex, and mixed algebra such as ``2 + C`` stay unparsed.
+    """
+    candidate = text.replace(",", "").strip()
+    if (
+        not candidate
+        or _SIMPLE_ARITHMETIC.fullmatch(text) is None
+        or not any(op in candidate for op in "+-*/")
+    ):
+        return None
+    try:
+        parsed = ast.parse(candidate, mode="eval")
+        value = _eval_arithmetic_node(parsed)
+    except (SyntaxError, ValueError, TypeError, ZeroDivisionError):
+        return None
+    if not math.isfinite(value):
+        return None
+    return value
+
+
+def _leading_number_before_words(text: str) -> str | None:
+    """Return a clear leading number when leftover words follow it.
+
+    ``18 eggs`` and ``80 miles.`` count. ``4S``, ``0x2a``, and ``2 + C`` do
+    not, because the number is not a finished standalone value.
+    """
+    match = _LEADING_NUMBER_THEN_WORDS.fullmatch(text.strip())
+    if match is None:
+        return None
+    return match.group(1)
 
 
 def get_answer_value(answer_str: str) -> float | int:
     """Extract a numeric answer. ``2``, ``2.0``, and ``2.00`` all become 2.0.
 
-    The text after the last ``####`` wins, and it must be only a clean
-    integer or simple decimal. Without that marker, the last number in the
-    string is used. ``INVALID_ANSWER`` means extraction failed.
+    The text after the last ``####`` wins. Harmless wrappers such as
+    ``<18>``, ``<number> 18``, ``$18``, and a trailing period are removed.
+    After that cleanup the tail may also be a simple arithmetic expression,
+    a LaTeX-wrapped number, a short answer phrase, a leading-dot decimal,
+    space-grouped thousands, or a clear number followed by leftover words.
+    A bare ``#### <number>`` placeholder still fails. Without a marker, the
+    last number in the string is used. ``INVALID_ANSWER`` means extraction
+    failed.
     """
     if "####" in answer_str:
-        # Last #### + numeric check: ignore earlier markers, then accept
-        # the stripped tail only when the whole tail is a clean number.
-        tail = answer_str.rsplit("####", maxsplit=1)[-1].strip()
-        if _CLEAN_MARKER_ANSWER.fullmatch(tail) is None:
-            LOGGER.warning(
-                "GSM8K answer after the last #### is not a clean number: %r; "
-                "treating this example as invalid",
-                tail,
-            )
-            return INVALID_ANSWER
-        token = tail.replace(",", "")
+        raw_tail = answer_str.rsplit("####", maxsplit=1)[-1]
+        tail = _normalize_marker_tail(raw_tail)
+        if _CLEAN_MARKER_ANSWER.fullmatch(tail) is not None:
+            token = _canonical_number_token(tail)
+        else:
+            evaluated = _eval_simple_arithmetic(tail)
+            if evaluated is not None:
+                return evaluated
+            leading = _leading_number_before_words(tail)
+            if leading is None:
+                LOGGER.warning(
+                    "GSM8K answer after the last #### is not a usable number: %r; "
+                    "treating this example as invalid",
+                    raw_tail.strip(),
+                )
+                return INVALID_ANSWER
+            token = _canonical_number_token(leading)
     else:
         numbers = _ANSWER_NUMBER.findall(answer_str.replace(",", ""))
         token = numbers[-1] if numbers else None

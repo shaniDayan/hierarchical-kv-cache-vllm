@@ -198,7 +198,28 @@ def test_last_hash_marker_requires_a_clean_number(caplog):
         assert get_answer_value("#### not a number") == INVALID_ANSWER
         # A hex tail must not be parsed as 0 and then exact-match gold 0.
         assert get_answer_value("#### 0x2a") == INVALID_ANSWER
-    assert "not a clean number" in caplog.text
+    assert "not a usable number" in caplog.text
+
+
+def test_marker_tail_accepts_common_wrappers_and_punctuation():
+    assert get_answer_value("####  18") == 18
+    assert get_answer_value("#### 18\n") == 18
+    assert get_answer_value("#### <18>") == 18
+    assert get_answer_value("#### <92,000>") == 92000
+    assert get_answer_value("#### <3240>.") == 3240
+    assert get_answer_value("#### 125.") == 125
+    assert get_answer_value("#### $18") == 18
+    assert get_answer_value("#### <number> 125") == 125
+    assert get_answer_value("#### <number>125") == 125
+    assert get_answer_value("#### <number>") == INVALID_ANSWER
+    assert get_answer_value("#### <40*10*1.2>") == 480
+    assert get_answer_value("#### 18 eggs") == 18
+    assert get_answer_value("#### <80> miles.") == 80
+    assert get_answer_value("#### $ \\boxed{2} $") == 2
+    assert get_answer_value("#### 1000}\n$$") == 1000
+    assert get_answer_value("#### <number>\n40\n</number>") == 40
+    assert get_answer_value("#### 2 + C") == INVALID_ANSWER
+    assert get_answer_value("#### 4S") == INVALID_ANSWER
     extracted, failed, match = score_generated_text("#### 42", 42)
     assert extracted == 42 and not failed and match
     extracted, failed, match = score_generated_text("see #### 1\n#### 42", 42)
@@ -207,6 +228,46 @@ def test_last_hash_marker_requires_a_clean_number(caplog):
     assert extracted == INVALID_ANSWER and failed and not match
     extracted, failed, match = score_generated_text("#### 0x10", 0)
     assert failed and not match
+
+
+def test_marker_tail_accepts_broader_numeric_formats():
+    assert get_answer_value("The answer is 42") == 42
+    assert get_answer_value("THE ANSWER IS 42") == 42
+    assert get_answer_value("the answer is 42") == 42
+    assert get_answer_value("#### 18.5") == 18.5
+    assert get_answer_value("#### 18.50") == 18.5
+    assert get_answer_value("#### .5") == 0.5
+    assert get_answer_value("#### 0.5") == 0.5
+    assert get_answer_value("####42") == 42
+    assert get_answer_value("#### 42.") == 42
+    assert get_answer_value("#### : 42") == 42
+    assert get_answer_value("####:42") == 42
+    assert get_answer_value("#### :42") == 42
+    assert get_answer_value("####: 42") == 42
+    assert get_answer_value("#### , 42") == 42
+    assert get_answer_value("#### . 42") == 42
+    assert get_answer_value("#### <42>") == 42
+    assert get_answer_value("#### 42 miles") == 42
+    assert get_answer_value("#### $42") == 42
+    assert get_answer_value("#### answer: 42") == 42
+    assert get_answer_value("#### The final answer is 42") == 42
+    assert get_answer_value("#### THE ANSWER IS 42") == 42
+    assert get_answer_value("#### 1,000") == 1000
+    assert get_answer_value("#### 1000") == 1000
+    assert get_answer_value("#### 1 000") == 1000
+    assert get_answer_value("#### 1 000 000") == 1_000_000
+    assert get_answer_value("#### -42") == -42
+    assert get_answer_value("#### (42)") == 42
+    assert get_answer_value("#### (-3.5)") == -3.5
+    assert get_answer_value("<answer>#### 18</answer>") == 18
+    assert get_answer_value("#### Answer: $ \\boxed{14} $.") == 14
+    assert get_answer_value("#### Final Answer:\n$$\n\\boxed{7}\n$$") == 7
+    assert get_answer_value("#### Final answer: 27.00") == 27
+    assert get_answer_value("#### <number>") == INVALID_ANSWER
+    assert get_answer_value("####") == INVALID_ANSWER
+    assert get_answer_value("#### answer is") == INVALID_ANSWER
+    assert get_answer_value("#### 4x") == INVALID_ANSWER
+    assert get_answer_value("#### 12,34") == INVALID_ANSWER
 
 
 def test_complete_historical_warm_confirmation_ignores_incomplete_tail():

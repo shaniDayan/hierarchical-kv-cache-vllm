@@ -10,6 +10,10 @@ the Bailian counts ``selected_sessions``, ``evicted_sessions``, and
 ``recomputed_sessions``. ``hkv_observation``, ``persistent_kv_memory_budget``,
 and ``runtime_persistent_kv_memory`` are unchanged in meaning.
 
+``--temperature`` defaults to 0, which is greedy decoding. Pass a value in
+``[0, 2]`` to sample instead. ``--seed`` still sets the engine and request
+seeds.
+
 ``--time-scale`` defaults to 1, so the stored Bailian gaps are real seconds.
 Demotion starts only at ``--demotion-start-utilization`` and only for a
 session that is idle between turns. On the 3.5 GiB budget that line is 1062
@@ -52,6 +56,7 @@ from experiments.scripts.gsm8k_multiturn import (
     DEFAULT_TIMED_PATH,
     accuracy_summary,
     apply_min_session_start_gap,
+    attach_original_questions,
     build_replay_turns,
     decode_token_ids,
     format_schedule,
@@ -351,6 +356,9 @@ DEFAULT_TIMEOUT_SECONDS = 3600.0
 DEFAULT_MAX_MODEL_LEN = 9216
 DEFAULT_MAX_NUM_SEQS = 2048
 DEFAULT_GPU_MEMORY_UTILIZATION = 0.6
+DEFAULT_TEMPERATURE = 0.0
+# vLLM SamplingParams accepts temperatures in [0, 2]. Zero is greedy.
+MAX_TEMPERATURE = 2.0
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -393,6 +401,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--total-kv-budget-bytes", type=int)
     parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=DEFAULT_TEMPERATURE,
+        help=(
+            "Sampling temperature for every scored user turn. "
+            "0 is greedy decoding and keeps the current campaign default. "
+            f"Must be in [0, {MAX_TEMPERATURE:g}]. "
+            f"Default: {DEFAULT_TEMPERATURE:g}."
+        ),
+    )
     parser.add_argument(
         "--max-tokens-per-turn",
         type=int,
@@ -465,6 +484,14 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--min-session-start-gap must be non-negative")
     if args.max_sessions < 0:
         parser.error("--max-sessions must be non-negative")
+    if (
+        not math.isfinite(args.temperature)
+        or args.temperature < 0.0
+        or args.temperature > MAX_TEMPERATURE
+    ):
+        parser.error(
+            f"--temperature must be in [0, {MAX_TEMPERATURE:g}]"
+        )
     if args.dry_run:
         return args
 
@@ -542,6 +569,7 @@ def dry_run(args: argparse.Namespace) -> None:
         load_timed_conversations(args.dataset),
         args.max_sessions or None,
     )
+    attach_original_questions(selected)
     # The floor reduces peak concurrency on real-time traces.
     apply_min_session_start_gap(selected, args.min_session_start_gap)
     preview = selected[:DRY_RUN_CONVERSATIONS]
@@ -605,6 +633,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         load_timed_conversations(args.dataset),
         args.max_sessions or None,
     )
+    attach_original_questions(conversations)
     # The floor reduces peak concurrency on real-time traces.
     apply_min_session_start_gap(conversations, args.min_session_start_gap)
     trace_metadata = trace_identifier(args.dataset)
@@ -837,6 +866,8 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
                     ignore_eos=False,
                     release_turn_when_finished=True,
                     continuation_gate=continuation_gate,
+                    temperature=args.temperature,
+                    close_token_id=getattr(tokenizer, "eos_token_id", None),
                 )
             )
             for _, turns in sorted(plan.items())
@@ -976,6 +1007,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
         "kv_mode": args.kv_mode,
         "model": args.model,
         "seed": args.seed,
+        "temperature": args.temperature,
         "dataset": trace_metadata,
         "time_scale": args.time_scale,
         "min_session_start_gap": args.min_session_start_gap,
@@ -1029,6 +1061,7 @@ async def run(args: argparse.Namespace) -> dict[str, Any]:
             "name": "every_user_turn_then_scored_closing_turn",
             "ignore_eos": False,
             "max_tokens_per_turn": args.max_tokens_per_turn,
+            "temperature": args.temperature,
             "description": (
                 "Each dataset user turn and the closing scoring turn generate "
                 "until EOS or the token cap. The session stays open between "

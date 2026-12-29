@@ -21,7 +21,7 @@ import time
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 from experiments.scripts.qwen_bailian_trace import (
     BailianRecord,
@@ -1040,16 +1040,36 @@ async def observe_hkv(
             pass
 
 
+def close_assistant_turn_if_needed(
+    delta_token_ids: Sequence[int],
+    previous_generated_token_ids: Sequence[int],
+    close_token_id: int | None,
+) -> list[int]:
+    """Prefix a later-turn delta with EOS when the previous turn omitted it."""
+    delta = [int(token_id) for token_id in delta_token_ids]
+    if close_token_id is None:
+        return delta
+    if (
+        previous_generated_token_ids
+        and int(previous_generated_token_ids[-1]) == int(close_token_id)
+    ):
+        return delta
+    return [int(close_token_id), *delta]
+
+
 def recompute_prompt_token_ids(
     turns: list[ReplayTurn],
     generated_token_ids: list[list[int]],
     aborted_turn_index: int,
+    close_token_id: int | None = None,
 ) -> list[int]:
     """Full prompt a client resubmits after the engine aborts the session.
 
     Each completed turn contributes its delta plus the tokens this run
     actually generated. The aborted turn contributes only its delta; the
-    new request generates that turn again.
+    new request generates that turn again. ``close_token_id`` inserts EOS
+    before a later-turn delta when the previous generation did not end with
+    that token.
     """
     if aborted_turn_index < 0 or aborted_turn_index >= len(turns):
         raise IndexError(
@@ -1059,7 +1079,11 @@ def recompute_prompt_token_ids(
     tokens: list[int] = []
     for index in range(aborted_turn_index):
         tokens.extend(turns[index].delta_token_ids)
-        tokens.extend(generated_token_ids[index])
+        generated = generated_token_ids[index]
+        tokens.extend(generated)
+        if close_token_id is not None:
+            if not generated or int(generated[-1]) != int(close_token_id):
+                tokens.append(int(close_token_id))
     tokens.extend(turns[aborted_turn_index].delta_token_ids)
     return tokens
 
@@ -1085,6 +1109,8 @@ async def run_session(
     ignore_eos: bool = True,
     release_turn_when_finished: bool = False,
     continuation_gate: asyncio.Lock | None = None,
+    temperature: float = 0.0,
+    close_token_id: int | None = None,
 ) -> tuple[SessionResult, list[float]]:
     """Replay one session, resubmitting the full prompt after an idle eviction.
 
@@ -1117,7 +1143,7 @@ async def run_session(
     if live_sessions is not None:
         live_sessions.append(result)
     common = {
-        "temperature": 0.0,
+        "temperature": float(temperature),
         "seed": seed,
         "ignore_eos": ignore_eos,
         "output_kind": RequestOutputKind.DELTA,
@@ -1259,8 +1285,14 @@ async def run_session(
                 )
                 if i == start_index and first_prompt is not None:
                     prompt_token_ids = first_prompt
-                else:
+                elif i == 0:
                     prompt_token_ids = list(turn.delta_token_ids)
+                else:
+                    prompt_token_ids = close_assistant_turn_if_needed(
+                        turn.delta_token_ids,
+                        turn_generated_token_ids[i - 1],
+                        close_token_id,
+                    )
                 yield StreamingInput(
                     {"prompt_token_ids": prompt_token_ids},
                     SamplingParams(
@@ -1358,6 +1390,7 @@ async def run_session(
                 turns,
                 turn_generated_token_ids,
                 aborted_at,
+                close_token_id=close_token_id,
             )
             start_index = aborted_at
             # Let the engine cancel the aborted input task before reusing

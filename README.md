@@ -179,6 +179,8 @@ python experiments/scripts/run_qwen_bailian_replay.py \
 
 The runner also provides a `correctness` experiment mode and a `uniform-int8` KV mode. Performance mode requires an explicit positive persistent KV budget and `--max-tokens-per-turn` greater than one. Mixed runs require both pressure thresholds, a positive WARM-pool size, and the paired `--baseline-json`. `--warm-dtype int4` is valid only in mixed mode. `--model Qwen/Qwen3-1.7B` is accepted by the same persistent-budget check. For a natural-text quality evaluation, see the CLI options in `run_hkv_gsm8k_resume_quality.py` and use the same dataset and question indices for the two modes.
 
+Timed multi-turn GSM8K replay (`run_gsm8k_multiturn_replay.py`) uses greedy decoding by default (`--temperature 0`). Pass `--temperature` with a value in `[0, 2]` to sample. `--seed` still sets the engine and request seeds. Campaign wrappers omit `--temperature`, so existing campaigns stay greedy. Turn 1 uses the model chat template. Each later user turn, including the scored closing turn, is sent as a chat continuation. The closing turn restates the official GSM8K question and asks only for that problem's numeric answer.
+
 Feature-branch engines are selected by checking out that branch before launching the same harnesses. `--kv-cache-hot-recency-window-blocks` still exists only on `feature/recency-window`. COLD is enabled on this checkout with `--cold-pool-blocks` or `HKV_COLD_POOL_BLOCKS`.
 
 The COLD-enabled GSM8K campaign is prepared, not started, with:

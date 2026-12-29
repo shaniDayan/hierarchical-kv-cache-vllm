@@ -152,6 +152,12 @@ def test_non_default_model_uses_a_separate_result_directory(tmp_path):
     campaigns = default_campaigns(tmp_path, ["main"], "Qwen/Qwen3-1.7B")
     assert campaigns["finish-1024"].result_dir == other_dir
     assert "Qwen_Qwen3-1.7B" in str(campaigns["warm-512"].result_dir)
+    tagged = default_campaigns(
+        tmp_path, ["main"], "Qwen/Qwen3-1.7B", "promptfix"
+    )
+    assert tagged["finish-1024"].result_dir.name.endswith(
+        "Qwen_Qwen3-1.7B_promptfix"
+    )
 
 
 def test_campaign_sweep_command_forwards_parallel_and_model_flags(tmp_path):

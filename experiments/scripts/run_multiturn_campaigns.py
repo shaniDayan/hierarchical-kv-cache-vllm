@@ -124,20 +124,30 @@ def find_repo_root(explicit: Path | None, start: Path) -> Path:
     raise SystemExit(f"could not find repository root from {start}")
 
 
-def campaign_result_dir(repo: Path, relative: Path, model: str) -> Path:
-    if model == DEFAULT_MODEL:
-        return repo / relative
-    tagged = relative.parent / f"{relative.name}_{model_safe_name(model)}"
-    return repo / tagged
+def campaign_result_dir(
+    repo: Path,
+    relative: Path,
+    model: str,
+    result_suffix: str = "",
+) -> Path:
+    name = relative.name
+    if model != DEFAULT_MODEL:
+        name = f"{name}_{model_safe_name(model)}"
+    if result_suffix:
+        name = f"{name}_{result_suffix}"
+    return repo / relative.parent / name
 
 
 def default_campaigns(
     repo: Path,
     branches: Sequence[str],
     model: str = DEFAULT_MODEL,
+    result_suffix: str = "",
 ) -> dict[str, Campaign]:
     branch_tuple = tuple(branches)
-    base = campaign_result_dir(repo, DEFAULT_BASE_RESULT_DIR, model)
+    base = campaign_result_dir(
+        repo, DEFAULT_BASE_RESULT_DIR, model, result_suffix
+    )
     return {
         "finish-1024": Campaign(
             name="finish-1024",
@@ -159,6 +169,7 @@ def default_campaigns(
                 repo,
                 Path("experiments/results/gsm8k_multiturn_warm512"),
                 model,
+                result_suffix,
             ),
             description=(
                 "Mixed INT8 and mixed INT4 with a 512-block WARM pool."
@@ -173,6 +184,7 @@ def default_campaigns(
                 repo,
                 Path("experiments/results/gsm8k_multiturn_warm1536"),
                 model,
+                result_suffix,
             ),
             description=(
                 "Mixed INT8 and mixed INT4 with a 1536-block WARM pool."
@@ -299,6 +311,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             "Qwen/Qwen3-1.7B uses the same KV budget and WARM settings."
         ),
     )
+    parser.add_argument(
+        "--result-suffix",
+        default="",
+        help=(
+            "Optional suffix appended to every campaign result directory. "
+            "Use this when a prompt or harness change must not skip or "
+            "overwrite earlier JSON."
+        ),
+    )
     parser.add_argument("--campaign-state", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
@@ -404,7 +425,9 @@ def configure_logging(level: str, log_path: Path | None) -> None:
 
 
 def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
-    campaigns = default_campaigns(repo, args.branches, args.model)
+    campaigns = default_campaigns(
+        repo, args.branches, args.model, args.result_suffix
+    )
     base_result_dir = campaigns["finish-1024"].result_dir
     state_path = (
         args.campaign_state.expanduser().resolve()
