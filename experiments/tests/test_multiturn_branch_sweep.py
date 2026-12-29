@@ -24,6 +24,7 @@ from experiments.scripts.run_multiturn_campaigns import (
     default_campaigns,
     parse_args as parse_campaign_args,
     sweep_command,
+    write_results_summary,
 )
 
 
@@ -158,6 +159,42 @@ def test_non_default_model_uses_a_separate_result_directory(tmp_path):
     assert tagged["finish-1024"].result_dir.name.endswith(
         "Qwen_Qwen3-1.7B_promptfix"
     )
+    assert parse_campaign_args([]).push_results is False
+    assert parse_campaign_args(["--push-results"]).push_results is True
+
+
+def test_results_summary_lists_exact_match_from_json(tmp_path):
+    campaigns = default_campaigns(
+        tmp_path, ["main"], "Qwen/Qwen3-1.7B", "promptfix"
+    )
+    result_dir = campaigns["finish-1024"].result_dir
+    result_dir.mkdir(parents=True)
+    (result_dir / "main_all_hot.json").write_text(
+        """
+        {
+          "kv_mode": "all-hot",
+          "warm_dtype": null,
+          "completed_sessions": 200,
+          "evicted_sessions": 12,
+          "accuracy_exact_match": 0.25,
+          "accuracy": {
+            "n_exact_match": 50,
+            "n_completed_scored": 200,
+            "n_parse_failures": 4
+          }
+        }
+        """,
+        encoding="utf-8",
+    )
+    summary = write_results_summary(
+        campaigns,
+        ["finish-1024"],
+        result_dir / "SUMMARY.md",
+    )
+    text = summary.read_text(encoding="utf-8")
+    assert "main_all_hot.json" in text
+    assert "50/200" in text
+    assert "all-hot" in text
 
 
 def test_campaign_sweep_command_forwards_parallel_and_model_flags(tmp_path):

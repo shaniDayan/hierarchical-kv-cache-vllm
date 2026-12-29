@@ -36,6 +36,9 @@ overwrite or skip the 1024-block JSON files.
 
 ``--dry-run`` prints every campaign command and does not allocate a GPU.
 ``--campaigns warm-512 warm-1536`` runs only the selected campaigns.
+``--push-results`` commits the finished JSON and a short summary after each
+campaign, then pushes that commit to ``origin``. Logs and sweep worktrees
+stay untracked.
 """
 
 from __future__ import annotations
@@ -323,6 +326,14 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--campaign-state", type=Path, default=None)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument(
+        "--push-results",
+        action="store_true",
+        help=(
+            "After each campaign, commit result JSON and SUMMARY.md, then "
+            "push to origin. Dry-run does not commit or push."
+        ),
+    )
+    parser.add_argument(
         "--no-srun",
         action="store_true",
         help="Pass --no-srun through to the inner sweep.",
@@ -463,6 +474,8 @@ def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
             args.constraint or "(none)",
         )
     LOGGER.info("campaigns: %s", ", ".join(args.campaigns))
+    if args.push_results:
+        LOGGER.info("finished JSON and SUMMARY.md will be committed and pushed")
 
     exit_code = 0
     for name in args.campaigns:
@@ -516,17 +529,189 @@ def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
             exit_code = completed.returncode
             if args.stop_on_failure:
                 LOGGER.error("stopping after failed campaign %s", name)
+                if args.push_results:
+                    try:
+                        publish_campaign_results(repo, campaigns, args)
+                    except RuntimeError as exc:
+                        LOGGER.error("%s", exc)
                 return exit_code
             LOGGER.error(
                 "campaign %s failed; continuing with the next campaign",
                 name,
             )
 
+        if args.push_results:
+            try:
+                publish_campaign_results(repo, campaigns, args)
+            except RuntimeError as exc:
+                LOGGER.error("%s", exc)
+                exit_code = exit_code or 1
+
     if exit_code == 0:
         LOGGER.info("all selected campaigns finished")
     else:
         LOGGER.error("one or more campaigns failed")
     return exit_code
+
+
+def git_executable() -> str:
+    system_git = Path("/usr/bin/git")
+    if system_git.is_file():
+        return str(system_git)
+    return "git"
+
+
+def run_git(repo: Path, args: Sequence[str], check: bool = True) -> subprocess.CompletedProcess[str]:
+    completed = subprocess.run(
+        [git_executable(), *args],
+        cwd=repo,
+        check=False,
+        capture_output=True,
+        text=True,
+    )
+    if check and completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout).strip()
+        raise RuntimeError(f"git {' '.join(args)} failed: {detail}")
+    return completed
+
+
+def summary_row(result_dir: Path, json_path: Path) -> dict[str, object] | None:
+    try:
+        payload = json.loads(json_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    accuracy = payload.get("accuracy")
+    exact = None
+    scored = None
+    parse_failures = None
+    if isinstance(accuracy, dict):
+        exact = accuracy.get("n_exact_match")
+        scored = accuracy.get("n_completed_scored")
+        parse_failures = accuracy.get("n_parse_failures")
+    return {
+        "result_dir": result_dir.name,
+        "file": json_path.name,
+        "mode": payload.get("kv_mode"),
+        "warm_dtype": payload.get("warm_dtype"),
+        "exact": exact,
+        "scored": scored,
+        "parse_failures": parse_failures,
+        "completed": payload.get("completed_sessions"),
+        "evicted": payload.get("evicted_sessions"),
+        "accuracy_exact_match": payload.get("accuracy_exact_match"),
+    }
+
+
+def write_results_summary(
+    campaigns: dict[str, Campaign],
+    campaign_names: Sequence[str],
+    destination: Path,
+) -> Path:
+    rows: list[dict[str, object]] = []
+    for name in campaign_names:
+        result_dir = campaigns[name].result_dir
+        if not result_dir.is_dir():
+            continue
+        for json_path in sorted(result_dir.glob("*.json")):
+            if json_path.name.endswith("_state.json"):
+                continue
+            row = summary_row(result_dir, json_path)
+            if row is not None and row["completed"] is not None:
+                rows.append(row)
+    lines = [
+        "# GSM8K multi-turn campaign results",
+        "",
+        "Exact match is completed sessions whose closing answer equals the GSM8K gold value.",
+        "",
+        "| Result directory | File | Mode | Exact | Parse failures | Completed | Evicted |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for row in rows:
+        exact = (
+            f"{row['exact']}/{row['scored']}"
+            if row["exact"] is not None and row["scored"] is not None
+            else ""
+        )
+        mode = str(row["mode"] or "")
+        if row["warm_dtype"]:
+            mode = f"{mode} {row['warm_dtype']}"
+        lines.append(
+            "| {result_dir} | {file} | {mode} | {exact} | {parse_failures} | "
+            "{completed} | {evicted} |".format(
+                result_dir=row["result_dir"],
+                file=row["file"],
+                mode=mode,
+                exact=exact,
+                parse_failures="" if row["parse_failures"] is None else row["parse_failures"],
+                completed="" if row["completed"] is None else row["completed"],
+                evicted="" if row["evicted"] is None else row["evicted"],
+            )
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    destination.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return destination
+
+
+def publishable_result_paths(
+    repo: Path,
+    campaigns: dict[str, Campaign],
+    campaign_names: Sequence[str],
+    summary_path: Path,
+) -> list[Path]:
+    paths: list[Path] = []
+    for name in campaign_names:
+        result_dir = campaigns[name].result_dir
+        if not result_dir.is_dir():
+            continue
+        for json_path in sorted(result_dir.glob("*.json")):
+            paths.append(json_path)
+    if summary_path.is_file():
+        paths.append(summary_path)
+    relative: list[Path] = []
+    for path in paths:
+        relative.append(path.resolve().relative_to(repo.resolve()))
+    return relative
+
+
+def publish_campaign_results(
+    repo: Path,
+    campaigns: dict[str, Campaign],
+    args: argparse.Namespace,
+) -> None:
+    summary_path = campaigns["finish-1024"].result_dir / "SUMMARY.md"
+    write_results_summary(campaigns, args.campaigns, summary_path)
+    paths = publishable_result_paths(repo, campaigns, args.campaigns, summary_path)
+    if not paths:
+        LOGGER.info("no result JSON to publish yet")
+        return
+    staged = run_git(repo, ["diff", "--cached", "--name-only"]).stdout.splitlines()
+    if staged:
+        raise RuntimeError(
+            "refusing to publish results while other files are staged: "
+            + ", ".join(staged)
+        )
+    run_git(repo, ["add", "--", *[str(path) for path in paths]])
+    pending = run_git(repo, ["diff", "--cached", "--name-only"]).stdout.strip()
+    if not pending:
+        LOGGER.info("result files are already committed")
+    else:
+        suffix = args.result_suffix or "campaign"
+        run_git(
+            repo,
+            [
+                "commit",
+                "-m",
+                f"Record {args.model} GSM8K {suffix} campaign results.",
+            ],
+        )
+        LOGGER.info("committed result files")
+    push = run_git(repo, ["push", "origin", "HEAD"], check=False)
+    if push.returncode != 0:
+        detail = (push.stderr or push.stdout).strip()
+        raise RuntimeError(f"git push origin HEAD failed: {detail}")
+    LOGGER.info("pushed result commit to origin")
 
 
 def main(argv: Sequence[str] | None = None) -> None:
