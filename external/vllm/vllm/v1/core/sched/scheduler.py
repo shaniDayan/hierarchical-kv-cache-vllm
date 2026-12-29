@@ -66,7 +66,10 @@ from vllm.v1.kv_cache_state import (
     KVCacheTransitionStatus,
     classify_request_kv_state,
 )
-from vllm.v1.worker.gpu.hkv_migration import hkv_cold_pool_blocks
+from vllm.v1.worker.gpu.hkv_migration import (
+    hkv_cold_debug_enabled,
+    hkv_cold_pool_blocks,
+)
 from vllm.v1.metrics.perf import ModelMetrics, PerfStats
 from vllm.v1.metrics.stats import PrefixCacheStats, SchedulerStats
 from vllm.v1.outputs import DraftTokenIds, KVConnectorOutput, ModelRunnerOutput
@@ -164,6 +167,8 @@ class Scheduler(SchedulerInterface):
         self._kv_demotion_capacity_probe_required = False
         self._kv_demotion_capacity_probe_transition_id: int | None = None
         self._kv_cold_spill_required = False
+        self._hkv_cold_host_full_abort_sessions = 0
+        self._hkv_cold_host_full_abort_blocks = 0
         self._hkv_on_demand_warm_pool_requested = False
         self.cache_config = vllm_config.cache_config
         self.lora_config = vllm_config.lora_config
@@ -2189,6 +2194,12 @@ class Scheduler(SchedulerInterface):
 
         if cold_host_full:
             aborted = self._evict_idle_warm_sessions_when_pool_full()
+            if hkv_cold_debug_enabled():
+                logger.info(
+                    "HKV COLD debug: host pool full; aborted_idle_warm=%s "
+                    "fallback=abort_recompute restore_kind=none",
+                    aborted,
+                )
             if aborted or cold_spill_succeeded:
                 self._clear_demotion_capacity_backoff()
             else:
@@ -2952,6 +2963,11 @@ class Scheduler(SchedulerInterface):
                     "Evicted idle WARM session %s: WARM pool has no free slots",
                     request.request_id,
                 )
+                if hkv_cold_pool_blocks() > 0:
+                    self._hkv_cold_host_full_abort_sessions += 1
+                    self._hkv_cold_host_full_abort_blocks += len(
+                        getattr(request, "hkv_demoted_block_keys", ()) or ()
+                    )
         return bool(finished_ids)
 
     def finish_requests(
@@ -3265,6 +3281,13 @@ class Scheduler(SchedulerInterface):
 
     def shutdown(self) -> None:
         logger.debug_once("[shutdown] Scheduler: start")
+        if hkv_cold_pool_blocks() > 0:
+            logger.info(
+                "HKV COLD metrics: host_full_abort_sessions=%d "
+                "host_full_abort_blocks=%d",
+                self._hkv_cold_host_full_abort_sessions,
+                self._hkv_cold_host_full_abort_blocks,
+            )
         if self.kv_event_publisher:
             self.kv_event_publisher.shutdown()
         if self.connector is not None:

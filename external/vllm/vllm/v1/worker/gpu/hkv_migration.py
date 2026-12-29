@@ -3,6 +3,7 @@
 
 import heapq
 import os
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
@@ -13,6 +14,9 @@ from vllm.v1.kv_cache_state import KVCacheBlockTransition
 logger = init_logger(__name__)
 
 _HKV_COLD_POOL_BLOCKS_ENV = "HKV_COLD_POOL_BLOCKS"
+_HKV_COLD_POOL_BLOCKS_DEFAULT = 1024
+_HKV_COLD_DEBUG_ENV = "HKV_COLD_DEBUG"
+_HKV_TRUE_VALUES = {"1", "true", "yes", "on"}
 
 
 class HKVWarmAllocatorError(RuntimeError):
@@ -40,16 +44,26 @@ def is_hkv_multi_block_warm_migration_enabled() -> bool:
 
 
 def hkv_cold_pool_blocks() -> int:
-    """Host slots for COLD copy-back. ``0`` leaves the tier disabled."""
-    raw = os.getenv(_HKV_COLD_POOL_BLOCKS_ENV, "0").strip()
-    if raw == "":
-        return 0
+    """Host slots for COLD copy-back.
+
+    Unset or empty uses the branch default of 1024. An explicit ``0``
+    disables the tier.
+    """
+    raw_value = os.getenv(_HKV_COLD_POOL_BLOCKS_ENV)
+    if raw_value is None or raw_value.strip() == "":
+        return _HKV_COLD_POOL_BLOCKS_DEFAULT
+    raw = raw_value.strip()
     if not raw.isdigit():
         raise ValueError(
             f"{_HKV_COLD_POOL_BLOCKS_ENV} must be a non-negative integer; "
             f"got {raw!r}"
         )
     return int(raw)
+
+
+def hkv_cold_debug_enabled() -> bool:
+    """True when COLD spill/restore debug logs are requested. Off by default."""
+    return os.getenv(_HKV_COLD_DEBUG_ENV, "").strip().lower() in _HKV_TRUE_VALUES
 
 
 HKVWarmLogicalKey = tuple[str, int, int]
@@ -322,6 +336,14 @@ class HKVWarmMigrationManager:
         self.cold_allocator: HKVWarmSlotAllocator | None = None
         self.cold_kv_caches: dict[str, Any] = {}
         self.cold_residency: dict[tuple[str, int, int], HKVColdResidency] = {}
+        self.cold_metrics: dict[str, int] = {
+            "spilled_blocks": 0,
+            "restored_blocks": 0,
+            "spilled_sessions": 0,
+            "restored_sessions": 0,
+            "dropped_cold_blocks": 0,
+            "dropped_cold_sessions": 0,
+        }
 
     def migrate(
         self,
@@ -490,9 +512,14 @@ class HKVWarmMigrationManager:
 
         reservation = dest_allocator.reserve_many(keys)
         mappings = dict(reservation.mappings)
+        src_slot_ids = tuple(self._slot_of(source[key]) for key in keys)
+        dst_slot_ids = tuple(mappings[key] for key in keys)
+        debug = hkv_cold_debug_enabled()
+        started = 0.0
         try:
             from vllm.v1.worker.gpu.attn_utils import copy_hkv_kv_slots
 
+            started = time.perf_counter() if debug else 0.0
             copy_hkv_kv_slots(
                 src_kv_caches=(
                     self.warm_kv_caches if to_cold else self.cold_kv_caches
@@ -500,13 +527,14 @@ class HKVWarmMigrationManager:
                 dst_kv_caches=(
                     self.cold_kv_caches if to_cold else self.warm_kv_caches
                 ),
-                src_slot_ids=tuple(self._slot_of(source[key]) for key in keys),
-                dst_slot_ids=tuple(mappings[key] for key in keys),
+                src_slot_ids=src_slot_ids,
+                dst_slot_ids=dst_slot_ids,
             )
             self._synchronize_device()
         except Exception:
             dest_allocator.rollback(reservation)
             raise
+        copy_ms = (time.perf_counter() - started) * 1000.0 if debug else 0.0
         dest_allocator.commit(reservation)
         source_allocator.release_keys(keys)
         for key in keys:
@@ -520,6 +548,21 @@ class HKVWarmMigrationManager:
                     temporary_shadow_hot_block_id=0,
                 )
         self.warm_residency_revision += 1
+        if to_cold:
+            self.cold_metrics["spilled_blocks"] += len(keys)
+            self.cold_metrics["spilled_sessions"] += 1
+        else:
+            self.cold_metrics["restored_blocks"] += len(keys)
+            self.cold_metrics["restored_sessions"] += 1
+        if debug:
+            self._log_cold_transfer(
+                request_id=request_id,
+                keys=keys,
+                src_slot_ids=src_slot_ids,
+                dst_slot_ids=dst_slot_ids,
+                to_cold=to_cold,
+                copy_ms=copy_ms,
+            )
         return True
 
     def release_request(self, request_id: str) -> tuple[int, ...]:
@@ -542,7 +585,34 @@ class HKVWarmMigrationManager:
             self.cold_allocator.release_keys(cold_keys)
             for key in cold_keys:
                 del self.cold_residency[key]
+            self.cold_metrics["dropped_cold_blocks"] += len(cold_keys)
+            self.cold_metrics["dropped_cold_sessions"] += 1
         return released_slots
+
+    def cold_metrics_snapshot(self) -> dict[str, int]:
+        """Return COLD counters plus blocks still resident on the host."""
+        snapshot = dict(self.cold_metrics)
+        snapshot["resident_cold_blocks"] = len(self.cold_residency)
+        allocated_bytes, occupied_bytes = self.cold_pool_memory_bytes()
+        snapshot["pool_allocated_bytes"] = allocated_bytes
+        snapshot["pool_occupied_bytes"] = occupied_bytes
+        return snapshot
+
+    def log_cold_metrics_summary(self) -> dict[str, int]:
+        """Log the end-of-run COLD counters. Safe to call when COLD is unused."""
+        snapshot = self.cold_metrics_snapshot()
+        if hkv_cold_pool_blocks() <= 0 and not any(
+            snapshot[key]
+            for key in (
+                "spilled_blocks",
+                "restored_blocks",
+                "dropped_cold_blocks",
+                "resident_cold_blocks",
+            )
+        ):
+            return snapshot
+        logger.info("HKV COLD metrics: %s", snapshot)
+        return snapshot
 
     def _ensure_cold_pool(self) -> None:
         """Allocate the pinned host pool once, on the first spill."""
@@ -578,9 +648,101 @@ class HKVWarmMigrationManager:
             )
         self.cold_kv_caches = cold_caches
         self.cold_allocator = HKVWarmSlotAllocator(capacity, slot_kind="COLD")
+        allocated_bytes, _occupied_bytes = self.cold_pool_memory_bytes()
         logger.info(
-            "Allocated pinned HKV COLD pool with %d blocks",
+            "Allocated pinned HKV COLD pool with %d blocks (%d host bytes)",
             capacity,
+            allocated_bytes,
+        )
+        if hkv_cold_debug_enabled():
+            logger.info(
+                "HKV COLD debug: host pool allocated_bytes=%d "
+                "occupied_bytes≈0 owned_slots=0 capacity=%d",
+                allocated_bytes,
+                capacity,
+            )
+
+    def cold_pool_memory_bytes(self) -> tuple[int, int]:
+        """Return allocated and occupied host bytes for unique COLD tensors."""
+        if not self.cold_kv_caches or self.cold_allocator is None:
+            return 0, 0
+        seen: set[int] = set()
+        allocated = 0
+        for tensor in self.cold_kv_caches.values():
+            storage = tensor.untyped_storage()
+            ptr = int(storage.data_ptr())
+            if ptr in seen:
+                continue
+            seen.add(ptr)
+            allocated += int(storage.nbytes())
+        capacity = self.cold_allocator.capacity
+        owned = self.cold_allocator.num_owned_slots
+        occupied = (allocated * owned) // capacity if capacity else 0
+        return allocated, occupied
+
+    def _log_cold_transfer(
+        self,
+        *,
+        request_id: str,
+        keys: Sequence[HKVWarmLogicalKey],
+        src_slot_ids: Sequence[int],
+        dst_slot_ids: Sequence[int],
+        to_cold: bool,
+        copy_ms: float,
+    ) -> None:
+        """Log a completed host copy. Restore copies INT8 bytes; it does not recompute."""
+        direction = "WARM->COLD" if to_cold else "COLD->WARM"
+        allocated_bytes, occupied_bytes = self.cold_pool_memory_bytes()
+        owned = (
+            self.cold_allocator.num_owned_slots
+            if self.cold_allocator is not None
+            else 0
+        )
+        capacity = (
+            self.cold_allocator.capacity if self.cold_allocator is not None else 0
+        )
+        bytes_per_slot = allocated_bytes // capacity if capacity else 0
+        moved_bytes = bytes_per_slot * len(keys)
+        for key, src_slot, dst_slot in zip(
+            keys, src_slot_ids, dst_slot_ids, strict=True
+        ):
+            _request_id, group_idx, logical_idx = key
+            if to_cold:
+                logger.info(
+                    "HKV COLD debug: moved block to CPU request_id=%s "
+                    "group=%d logical_block=%d warm_slot=%d cold_slot=%d",
+                    request_id,
+                    group_idx,
+                    logical_idx,
+                    src_slot,
+                    dst_slot,
+                )
+            else:
+                logger.info(
+                    "HKV COLD debug: restored block from CPU request_id=%s "
+                    "group=%d logical_block=%d cold_slot=%d warm_slot=%d",
+                    request_id,
+                    group_idx,
+                    logical_idx,
+                    src_slot,
+                    dst_slot,
+                )
+        logger.info(
+            "HKV COLD debug: %s request_id=%s blocks=%d copy_ms=%.3f "
+            "moved_bytes≈%d restore_kind=int8_copy recompute=false "
+            "pool_allocated_bytes=%d pool_occupied_bytes≈%d "
+            "owned_slots=%d capacity=%d spilled_blocks=%d restored_blocks=%d",
+            direction,
+            request_id,
+            len(keys),
+            copy_ms,
+            moved_bytes,
+            allocated_bytes,
+            occupied_bytes,
+            owned,
+            capacity,
+            self.cold_metrics["spilled_blocks"],
+            self.cold_metrics["restored_blocks"],
         )
 
     def _synchronize_device(self) -> None:

@@ -8,10 +8,11 @@ driven by HOT utilization. The Bailian replay in
 `experiments/scripts/run_qwen_bailian_replay.py` uses that pressure path and
 leaves the older idle-time thresholds unset.
 
-A CPU **COLD** tier is optional. Set `HKV_COLD_POOL_BLOCKS` above zero to copy
-idle INT8 slots to pinned host memory when the GPU WARM pool is full, and copy
-them back into a free WARM slot before the next turn. Unset or `0` leaves COLD
-off. The idle-time classifier still does not schedule `WARM → COLD`.
+A CPU **COLD** tier is on by default on this branch. Unset
+`HKV_COLD_POOL_BLOCKS` uses 1024 host slots and copies idle INT8 slots to
+pinned host memory when the GPU WARM pool is full, then copies them back into
+a free WARM slot before the next turn. Set `HKV_COLD_POOL_BLOCKS=0` to disable
+COLD. The idle-time classifier still does not schedule `WARM → COLD`.
 
 ## Storage
 
@@ -19,7 +20,7 @@ off. The idle-time classifier still does not schedule `WARM → COLD`.
 | :--- | :--- | :--- | :--- |
 | **HOT** | FP16 blocks for running requests, newly allocated tokens, incomplete tail blocks, shared blocks (`ref_cnt > 1`), and the reserved null block | Standard vLLM GPU block pool | Implemented. Physical HOT/WARM mode requires `hot_kv_dtype == torch.float16`. |
 | **WARM** | INT8 copies of complete private blocks from inactive resumable sessions, plus inline per-token per-head FP32 scales | Dedicated GPU pool of `HKV_WARM_POOL_BLOCKS` slots. Allocated on the first demotion and kept for the rest of the run. | Implemented. The replay default is INT8. `--warm-dtype int4` / `HKV_WARM_DTYPE` selects packed INT4 with the same FP32 scale. |
-| **COLD** | The same INT8 slot bytes as WARM, including the inline FP32 scales | Pinned host pool of `HKV_COLD_POOL_BLOCKS` slots, allocated on the first spill | Implemented when `HKV_COLD_POOL_BLOCKS > 0`. Spill runs only after the GPU WARM pool reports zero free slots. Restore runs before attention on the next turn. |
+| **COLD** | The same INT8 slot bytes as WARM, including the inline FP32 scales | Pinned host pool of `HKV_COLD_POOL_BLOCKS` slots, allocated on the first spill | On by default on this branch (`1024` when unset). Set `0` to disable. Spill runs only after the GPU WARM pool reports zero free slots. Restore runs before attention on the next turn. |
 
 What stays HOT inside a demoted session:
 
@@ -363,7 +364,7 @@ Notebooks under `experiments/notebooks/` (`00_original_vllm_performance_baseline
 
 ## Limitations
 
-1. COLD does not run unless `HKV_COLD_POOL_BLOCKS` is greater than zero. The idle-time classifier still does not emit `WARM → COLD`. Spill happens only after the GPU WARM pool reports that it has no free slots, and a full host pool falls back to aborting idle WARM sessions. There is no prefetch and no FP16 restore.
+1. COLD runs when `HKV_COLD_POOL_BLOCKS` is greater than zero. On this branch the unset default is 1024; set the variable to `0` to disable the tier. The idle-time classifier still does not emit `WARM → COLD`. Spill happens only after the GPU WARM pool reports that it has no free slots, and a full host pool falls back to aborting idle WARM sessions. There is no prefetch and no FP16 restore.
 2. The idle-time scheduler branch remains for callers that set `T_hot` and `T_cold` and leave the utilization bounds unset. The Bailian mixed runs do not take that branch.
 3. Shared blocks (`ref_cnt > 1`) and incomplete tail blocks stay HOT.
 4. One worker only: `TP = PP = DP = 1`, one KV-cache group, `blocks_per_kv_block == 1`, Triton attention, FP16 HOT, V2 model runner.

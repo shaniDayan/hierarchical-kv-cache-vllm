@@ -14,6 +14,7 @@ from vllm.v1.worker.gpu.hkv_migration import (
     HKVWarmResidency,
     HKVWarmSlotAllocator,
     HKVWarmStaleValidationError,
+    hkv_cold_debug_enabled,
     hkv_cold_pool_blocks,
 )
 
@@ -561,12 +562,25 @@ def test_quantize_hkv_blocks_to_warm_accepts_reused_hot_block_id(monkeypatch):
 
 def test_cold_pool_blocks_default_and_invalid(monkeypatch):
     monkeypatch.delenv("HKV_COLD_POOL_BLOCKS", raising=False)
+    assert hkv_cold_pool_blocks() == 1024
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "")
+    assert hkv_cold_pool_blocks() == 1024
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "0")
     assert hkv_cold_pool_blocks() == 0
     monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "32")
     assert hkv_cold_pool_blocks() == 32
     monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "nope")
     with pytest.raises(ValueError, match="HKV_COLD_POOL_BLOCKS"):
         hkv_cold_pool_blocks()
+
+
+def test_cold_debug_flag_default_off(monkeypatch):
+    monkeypatch.delenv("HKV_COLD_DEBUG", raising=False)
+    assert hkv_cold_debug_enabled() is False
+    monkeypatch.setenv("HKV_COLD_DEBUG", "1")
+    assert hkv_cold_debug_enabled() is True
+    monkeypatch.setenv("HKV_COLD_DEBUG", "0")
+    assert hkv_cold_debug_enabled() is False
 
 
 def test_spill_and_restore_round_trip_copies_int8_slots(monkeypatch):
@@ -609,6 +623,75 @@ def test_spill_and_restore_round_trip_copies_int8_slots(monkeypatch):
     manager.release_request("req")
     assert manager.cold_residency == {}
     assert manager.cold_allocator.num_free_slots == 4
+
+
+def test_cold_debug_logs_host_copy_memory_and_restore_latency(
+    monkeypatch, caplog
+):
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "4")
+    monkeypatch.setenv("HKV_COLD_DEBUG", "1")
+    warm = torch.arange(2 * 2 * 2 * 2 * 4, dtype=torch.int8).reshape(2, 2, 2, 2, 4)
+    manager = HKVWarmMigrationManager(
+        warm_capacity=2,
+        hot_kv_caches={},
+        warm_kv_caches={"layer": warm},
+        device=torch.device("cpu"),
+    )
+    key = ("req", 0, 3)
+    reservation = manager.allocator.reserve_many([key])
+    manager.allocator.commit(reservation)
+    manager.warm_residency[key] = HKVWarmResidency(
+        warm_slot_id=0,
+        temporary_shadow_hot_block_id=9,
+    )
+    blocks = ([KVCacheBlockTransition(3, 0)],)
+
+    with caplog.at_level("INFO"):
+        assert manager.spill_request_to_cold("req", blocks) is True
+        allocated, occupied = manager.cold_pool_memory_bytes()
+        assert allocated == warm.numel() // 2 * 4
+        assert occupied == allocated // 4
+        assert manager.restore_request_from_cold("req", blocks) is True
+
+    messages = "\n".join(record.getMessage() for record in caplog.records)
+    assert "moved block to CPU" in messages
+    assert "logical_block=3" in messages
+    assert "pool_allocated_bytes=" in messages
+    assert "COLD->WARM" in messages
+    assert "copy_ms=" in messages
+    assert "restore_kind=int8_copy recompute=false" in messages
+    allocated_after, occupied_after = manager.cold_pool_memory_bytes()
+    assert allocated_after == allocated
+    assert occupied_after == 0
+    snapshot = manager.cold_metrics_snapshot()
+    assert snapshot["spilled_blocks"] == 1
+    assert snapshot["restored_blocks"] == 1
+    assert snapshot["dropped_cold_blocks"] == 0
+
+
+def test_cold_metrics_count_drop_without_restore(monkeypatch):
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "4")
+    warm = torch.zeros((2, 2, 2, 2, 4), dtype=torch.int8)
+    manager = HKVWarmMigrationManager(
+        warm_capacity=2,
+        hot_kv_caches={},
+        warm_kv_caches={"layer": warm},
+        device=torch.device("cpu"),
+    )
+    key = ("req", 0, 1)
+    reservation = manager.allocator.reserve_many([key])
+    manager.allocator.commit(reservation)
+    manager.warm_residency[key] = HKVWarmResidency(0, 4)
+    blocks = ([KVCacheBlockTransition(1, 0)],)
+
+    assert manager.spill_request_to_cold("req", blocks) is True
+    manager.release_request("req")
+    snapshot = manager.cold_metrics_snapshot()
+    assert snapshot["spilled_blocks"] == 1
+    assert snapshot["restored_blocks"] == 0
+    assert snapshot["dropped_cold_blocks"] == 1
+    assert snapshot["dropped_cold_sessions"] == 1
+    assert snapshot["resident_cold_blocks"] == 0
 
 
 def test_spill_rolls_back_when_cold_pool_is_full(monkeypatch):

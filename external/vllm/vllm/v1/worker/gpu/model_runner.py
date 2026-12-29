@@ -1886,6 +1886,9 @@ class GPUModelRunner(LoRAModelRunnerMixin):
 
         manager = getattr(self, "hkv_warm_migration_manager", None)
         if manager is not None:
+            log_summary = getattr(manager, "log_cold_metrics_summary", None)
+            if callable(log_summary):
+                log_summary()
             manager.allocator.clear()
             manager.warm_residency.clear()
             cold_allocator = getattr(manager, "cold_allocator", None)

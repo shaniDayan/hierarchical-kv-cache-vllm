@@ -417,6 +417,20 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--warm-pool-blocks", type=int)
     parser.add_argument(
+        "--cold-pool-blocks",
+        type=int,
+        default=1024,
+        help=(
+            "Pinned host COLD slots. Default 1024 on this branch. "
+            "Pass 0 to disable COLD. Mixed mode only."
+        ),
+    )
+    parser.add_argument(
+        "--cold-debug",
+        action="store_true",
+        help="Log per-block COLD spill/restore details.",
+    )
+    parser.add_argument(
         "--warm-dtype",
         choices=("int8", "int4"),
         default="int8",
@@ -507,6 +521,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--warm-pool-blocks is valid only in mixed mode")
     if not mixed and args.warm_pool_blocks is None:
         args.warm_pool_blocks = 0
+    if args.cold_pool_blocks < 0:
+        parser.error("--cold-pool-blocks must be non-negative")
+    if not mixed:
+        args.cold_pool_blocks = 0
+        args.cold_debug = False
+    elif args.cold_debug and args.cold_pool_blocks <= 0:
+        parser.error("--cold-debug requires positive --cold-pool-blocks")
     if args.total_kv_budget_bytes is not None:
         try:
             derive_persistent_kv_budget(args)

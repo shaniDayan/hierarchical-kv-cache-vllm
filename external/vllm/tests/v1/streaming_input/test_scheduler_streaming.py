@@ -424,7 +424,7 @@ class TestStreamingScheduler(unittest.TestCase):
             os.environ["HKV_COLD_POOL_BLOCKS"] = value
 
     def test_full_warm_pool_aborts_oldest_idle_warm_session(self):
-        self._pin_cold_pool_blocks(None)
+        self._pin_cold_pool_blocks("0")
         scheduler, sessions = _create_full_pressure_scheduler(demotion_stop=0.5)
         scheduler.kv_cache_idle_session_eviction_batch = 1
         oldest_warm = sessions[0]
