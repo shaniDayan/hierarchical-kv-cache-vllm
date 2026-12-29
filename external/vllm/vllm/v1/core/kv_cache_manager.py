@@ -645,7 +645,17 @@ class KVCacheManager:
         self,
         transition: KVCacheStateTransition,
     ) -> None:
-        """Commit exact planned blocks to target hierarchy state on SUCCESS."""
+        """Commit exact planned blocks to target hierarchy state on SUCCESS.
+
+        WARM→COLD and COLD→WARM only change request-level residency. The HOT
+        blocks were already reclaimed on the earlier HOT→WARM commit.
+        """
+        if (
+            transition.new_state is KVBlockState.COLD
+            or transition.previous_state is KVBlockState.COLD
+        ):
+            return
+
         request_blocks = self.get_blocks(transition.request_id).blocks
         if len(transition.changed_blocks) > len(request_blocks):
             raise ValueError(

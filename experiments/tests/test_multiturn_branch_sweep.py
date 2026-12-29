@@ -87,6 +87,35 @@ def test_replay_command_passes_model_and_keeps_budget(tmp_path):
     assert command[command.index("--warm-pool-blocks") + 1] == "1024"
     assert command[command.index("--demotion-start-utilization") + 1] == "0.70"
     assert command[command.index("--demotion-stop-utilization") + 1] == "0.55"
+    assert "--cold-pool-blocks" not in command
+
+
+def test_replay_command_passes_cold_pool_and_custom_thresholds(tmp_path):
+    args = parse_args(
+        [
+            "--max-parallel-jobs",
+            "1",
+            "--no-srun",
+            "--cold-pool-blocks",
+            "1024",
+            "--cold-debug",
+            "--demotion-start-utilization",
+            "0.60",
+            "--demotion-stop-utilization",
+            "0.45",
+            "--use-current-checkout",
+        ]
+    )
+    command = replay_command(
+        args,
+        tmp_path,
+        MODE_BY_NAME["mixed-int8"],
+        tmp_path / "main_mixed_int8.json",
+    )
+    assert command[command.index("--cold-pool-blocks") + 1] == "1024"
+    assert "--cold-debug" in command
+    assert command[command.index("--demotion-start-utilization") + 1] == "0.60"
+    assert command[command.index("--demotion-stop-utilization") + 1] == "0.45"
 
 
 def test_finished_json_must_match_requested_model():
@@ -134,6 +163,10 @@ def test_campaign_sweep_command_forwards_parallel_and_model_flags(tmp_path):
             "3",
             "--account",
             "proj-27w",
+            "--exclude",
+            "lambda2",
+            "--constraint",
+            "gpu_mem:12GB",
             "--dry-run",
         ]
     )
@@ -142,6 +175,8 @@ def test_campaign_sweep_command_forwards_parallel_and_model_flags(tmp_path):
     assert command[command.index("--model") + 1] == "Qwen/Qwen3-1.7B"
     assert command[command.index("--max-parallel-jobs") + 1] == "3"
     assert command[command.index("--account") + 1] == "proj-27w"
+    assert command[command.index("--exclude") + 1] == "lambda2"
+    assert command[command.index("--constraint") + 1] == "gpu_mem:12GB"
     assert "--dry-run" in command
 
 

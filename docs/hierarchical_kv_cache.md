@@ -8,8 +8,10 @@ driven by HOT utilization. The Bailian replay in
 `experiments/scripts/run_qwen_bailian_replay.py` uses that pressure path and
 leaves the older idle-time thresholds unset.
 
-There is no CPU **COLD** tier. `KVBlockState.COLD` and the idle-time classifier
-remain in the tree; the worker executes only `HOT → WARM`.
+A CPU **COLD** tier is optional. Set `HKV_COLD_POOL_BLOCKS` above zero to copy
+idle INT8 slots to pinned host memory when the GPU WARM pool is full, and copy
+them back into a free WARM slot before the next turn. Unset or `0` leaves COLD
+off. The idle-time classifier still does not schedule `WARM → COLD`.
 
 ## Storage
 
@@ -17,7 +19,7 @@ remain in the tree; the worker executes only `HOT → WARM`.
 | :--- | :--- | :--- | :--- |
 | **HOT** | FP16 blocks for running requests, newly allocated tokens, incomplete tail blocks, shared blocks (`ref_cnt > 1`), and the reserved null block | Standard vLLM GPU block pool | Implemented. Physical HOT/WARM mode requires `hot_kv_dtype == torch.float16`. |
 | **WARM** | INT8 copies of complete private blocks from inactive resumable sessions, plus inline per-token per-head FP32 scales | Dedicated GPU pool of `HKV_WARM_POOL_BLOCKS` slots. Allocated on the first demotion and kept for the rest of the run. | Implemented. The replay default is INT8. `--warm-dtype int4` / `HKV_WARM_DTYPE` selects packed INT4 with the same FP32 scale. |
-| **COLD** | — | — | Not implemented. No CPU pool, prefetch, or host restore. |
+| **COLD** | The same INT8 slot bytes as WARM, including the inline FP32 scales | Pinned host pool of `HKV_COLD_POOL_BLOCKS` slots, allocated on the first spill | Implemented when `HKV_COLD_POOL_BLOCKS > 0`. Spill runs only after the GPU WARM pool reports zero free slots. Restore runs before attention on the next turn. |
 
 What stays HOT inside a demoted session:
 
@@ -29,6 +31,10 @@ Request-level `request.kv_cache_state` is not the same thing as block residency.
 A successful demotion sets the request to `WARM`. On the next streaming turn,
 `_update_request_as_session()` sets it back to `HOT` and does not copy history
 back to FP16. Historical blocks stay in `HKVWarmMigrationManager.warm_residency`.
+A session that was spilled stays `COLD` across that update. `schedule()` emits
+`COLD → WARM` and does not run its tokens until the worker has copied the
+pinned slots back into `warm_residency`. The request is then marked `HOT`
+again so later complete blocks can be demoted. History stays INT8.
 New prompt and generated tokens allocate HOT blocks. A later pressure pass can
 demote only the new complete private HOT blocks.
 
@@ -176,11 +182,11 @@ The idle-time policy is still compiled in and is not the path used by the Bailia
 - `T_hot <=` idle time `< T_cold` → `WARM`
 - idle time `>= T_cold` → `COLD`
 
-`COLD` is clamped. A direct `HOT → COLD` classification is scheduled as `HOT → WARM`. A session already in `WARM` is not scheduled onward to `COLD`. If either the utilization pair or the idle pair is unset, and the other pair is also unset, the method returns `[]`.
+`COLD` is clamped on the idle-time path. A direct `HOT → COLD` classification is scheduled as `HOT → WARM`. A session already in `WARM` is not scheduled onward to `COLD` by that classifier. Pressure demotion is different: when `HKV_COLD_POOL_BLOCKS > 0` and a `HOT → WARM` move fails because zero WARM slots remain, the next step spills the oldest idle WARM sessions with `WARM → COLD`. If either the utilization pair or the idle pair is unset, and the other pair is also unset, the method returns `[]`.
 
 `build_engine_args_kwargs()` in the Bailian replay sets both idle thresholds to `None`. In `mixed` mode it passes `--demotion-start-utilization` and `--demotion-stop-utilization` through as `kv_cache_demotion_start_utilization` and `kv_cache_demotion_stop_utilization`. All-HOT and uniform-INT8 modes pass `None` for both utilization bounds, so the scheduler does not demote.
 
-`gpu_worker._handle_kv_cache_state_transitions()` still lists `(WARM, COLD)` and `(HOT, COLD)` among the structurally accepted pairs. `GPUModelRunner.handle_kv_cache_state_transitions()` then rejects every pair other than `HOT → WARM`.
+`gpu_worker._handle_kv_cache_state_transitions()` accepts `HOT → WARM`, `WARM → COLD`, `COLD → WARM`, and `HOT → COLD`. The model runner executes the first three when the cold pool is enabled. `HOT → COLD` is still rejected. `WARM → COLD` copies the INT8 slot to pinned memory and then frees the GPU slot. `COLD → WARM` copies it back. Neither path reads HOT or writes FP16.
 
 ## Main components
 
@@ -252,7 +258,7 @@ Each request starts at `kv_cache_state = HOT` and `last_activity_time = arrival_
 
 Shared transition types:
 
-- `KVBlockState`: `HOT`, `WARM`, `COLD`. `COLD` has no storage tier.
+- `KVBlockState`: `HOT`, `WARM`, `COLD`. `COLD` is the pinned host copy of an INT8 WARM slot when `HKV_COLD_POOL_BLOCKS > 0`.
 - `KVCacheTransitionStatus`: `SUCCESS`, `RETRYABLE_CAPACITY`, `STALE_VALIDATION`, `FATAL`.
 - `KVCacheBlockTransition`: `logical_block_index`, `source_hot_block_id`.
 - `KVCacheStateTransition`: scheduler-to-worker command (`transition_id`, `request_id`, `previous_state`, `new_state`, `changed_blocks`).
@@ -357,7 +363,7 @@ Notebooks under `experiments/notebooks/` (`00_original_vllm_performance_baseline
 
 ## Limitations
 
-1. No CPU COLD tier. The enum, the idle-time classifier, and the worker wrapper's COLD pairs do not allocate or restore host memory.
+1. COLD does not run unless `HKV_COLD_POOL_BLOCKS` is greater than zero. The idle-time classifier still does not emit `WARM → COLD`. Spill happens only after the GPU WARM pool reports that it has no free slots, and a full host pool falls back to aborting idle WARM sessions. There is no prefetch and no FP16 restore.
 2. The idle-time scheduler branch remains for callers that set `T_hot` and `T_cold` and leave the utilization bounds unset. The Bailian mixed runs do not take that branch.
 3. Shared blocks (`ref_cnt > 1`) and incomplete tail blocks stay HOT.
 4. One worker only: `TP = PP = DP = 1`, one KV-cache group, `blocks_per_kv_block == 1`, Triton attention, FP16 HOT, V2 model runner.

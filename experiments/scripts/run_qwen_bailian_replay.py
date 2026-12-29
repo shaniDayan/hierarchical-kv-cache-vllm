@@ -2363,6 +2363,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--cold-pool-blocks",
+        type=int,
+        default=0,
+        help=(
+            "Pinned host COLD slots. 0 leaves COLD off. Mixed mode only. "
+            "A positive value copies idle WARM slots to CPU when the GPU "
+            "WARM pool is full."
+        ),
+    )
+    parser.add_argument(
+        "--cold-debug",
+        action="store_true",
+        help="Log per-block COLD spill/restore details. Requires --cold-pool-blocks.",
+    )
+    parser.add_argument(
         "--warm-dtype",
         choices=("int8", "int4"),
         default="int8",
@@ -2428,6 +2443,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         parser.error("--warm-pool-blocks is valid only in mixed mode")
     if not mixed and args.warm_pool_blocks is None:
         args.warm_pool_blocks = 0
+    if args.cold_pool_blocks < 0:
+        parser.error("--cold-pool-blocks must be non-negative")
+    if not mixed and args.cold_pool_blocks:
+        parser.error("--cold-pool-blocks is valid only in mixed mode")
+    if args.cold_debug and args.cold_pool_blocks <= 0:
+        parser.error("--cold-debug requires positive --cold-pool-blocks")
+    if not mixed:
+        args.cold_pool_blocks = 0
+        args.cold_debug = False
 
     if args.time_scale <= 0 or args.min_turns <= 0:
         parser.error("time scale and minimum turns must be positive")
@@ -2465,6 +2489,16 @@ def apply_hkv_environment(args: argparse.Namespace) -> None:
         "HKV_ENABLE_MULTI_BLOCK_WARM_MIGRATION": "1" if mixed else "0",
         "HKV_DEBUG_MIXED_READ": "1" if mixed else "0",
         "HKV_UNIFORM_INT8_BASELINE": "1" if uniform_int8 else "0",
+        "HKV_COLD_POOL_BLOCKS": str(
+            int(getattr(args, "cold_pool_blocks", 0) or 0) if mixed else 0
+        ),
+        "HKV_COLD_DEBUG": (
+            "1"
+            if mixed
+            and int(getattr(args, "cold_pool_blocks", 0) or 0) > 0
+            and bool(getattr(args, "cold_debug", False))
+            else "0"
+        ),
     })
 
 

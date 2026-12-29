@@ -96,6 +96,9 @@ class Request:
         self.arrival_time = arrival_time if arrival_time is not None else time.time()
         self.last_activity_time: float = self.arrival_time
         self.kv_cache_state = KVBlockState.HOT
+        # Logical blocks copied HOT→WARM. The block table no longer names them
+        # after that commit, so WARM→COLD and COLD→WARM read this list.
+        self.hkv_demoted_block_keys: list[tuple[int, int]] = []
 
         self.status = RequestStatus.WAITING
         self.events: list[EngineCoreEvent] = []

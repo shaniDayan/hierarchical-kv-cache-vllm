@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
+import os
 import unittest
 from unittest.mock import MagicMock
 
@@ -407,7 +408,23 @@ class TestStreamingScheduler(unittest.TestCase):
         assert scheduler._kv_demotion_capacity_probe_required
         assert scheduler._kv_demotion_capacity_probe_transition_id is None
 
+    def _pin_cold_pool_blocks(self, value: str | None) -> None:
+        previous = os.environ.get("HKV_COLD_POOL_BLOCKS")
+
+        def restore() -> None:
+            if previous is None:
+                os.environ.pop("HKV_COLD_POOL_BLOCKS", None)
+            else:
+                os.environ["HKV_COLD_POOL_BLOCKS"] = previous
+
+        self.addCleanup(restore)
+        if value is None:
+            os.environ.pop("HKV_COLD_POOL_BLOCKS", None)
+        else:
+            os.environ["HKV_COLD_POOL_BLOCKS"] = value
+
     def test_full_warm_pool_aborts_oldest_idle_warm_session(self):
+        self._pin_cold_pool_blocks(None)
         scheduler, sessions = _create_full_pressure_scheduler(demotion_stop=0.5)
         scheduler.kv_cache_idle_session_eviction_batch = 1
         oldest_warm = sessions[0]
@@ -451,6 +468,125 @@ class TestStreamingScheduler(unittest.TestCase):
         assert planned_ids
         assert running.request_id not in planned_ids
         assert newer_warm.request_id not in planned_ids
+
+    def test_full_warm_pool_spills_oldest_idle_session_when_cold_enabled(self):
+        self._pin_cold_pool_blocks("8")
+        scheduler, sessions = _create_full_pressure_scheduler(demotion_stop=0.5)
+        scheduler.kv_cache_idle_session_eviction_batch = 1
+        oldest_warm = sessions[0]
+        newer_warm = sessions[1]
+        oldest_warm.kv_cache_state = KVBlockState.WARM
+        newer_warm.kv_cache_state = KVBlockState.WARM
+        oldest_warm.hkv_demoted_block_keys = [(0, 0)]
+        newer_warm.hkv_demoted_block_keys = [(0, 1)]
+
+        transitions = scheduler._classify_idle_kv_sessions()
+        _ack_transitions(
+            scheduler,
+            transitions,
+            KVCacheTransitionStatus.RETRYABLE_CAPACITY,
+            error_message=(
+                "cannot reserve 11 new WARM slots with only 0 available"
+            ),
+        )
+
+        assert oldest_warm.status is RequestStatus.WAITING_FOR_STREAMING_REQ
+        assert scheduler._kv_cold_spill_required
+        assert scheduler._kv_demotion_capacity_failure_count == 0
+        assert scheduler._classify_idle_kv_sessions() == []
+
+        spills = scheduler._plan_cold_spills()
+        assert len(spills) == 1
+        assert spills[0].request_id == oldest_warm.request_id
+        assert spills[0].previous_state is KVBlockState.WARM
+        assert spills[0].new_state is KVBlockState.COLD
+        assert spills[0].changed_blocks[0][0].logical_block_index == 0
+        assert not scheduler._kv_cold_spill_required
+        assert scheduler._classify_idle_kv_sessions() == []
+
+        _ack_transitions(
+            scheduler,
+            spills,
+            KVCacheTransitionStatus.SUCCESS,
+        )
+        assert oldest_warm.kv_cache_state is KVBlockState.COLD
+        assert newer_warm.kv_cache_state is KVBlockState.WARM
+        assert scheduler._kv_demotion_capacity_failure_count == 0
+
+    def test_cold_host_pool_full_aborts_idle_warm_session(self):
+        self._pin_cold_pool_blocks("8")
+        scheduler, sessions = _create_full_pressure_scheduler(demotion_stop=0.5)
+        scheduler.kv_cache_idle_session_eviction_batch = 1
+        oldest_warm = sessions[0]
+        oldest_warm.kv_cache_state = KVBlockState.WARM
+        oldest_warm.hkv_demoted_block_keys = [(0, 0)]
+        scheduler._kv_cold_spill_required = True
+
+        spills = scheduler._plan_cold_spills()
+        _ack_transitions(
+            scheduler,
+            spills,
+            KVCacheTransitionStatus.RETRYABLE_CAPACITY,
+            error_message=(
+                "cannot reserve 1 new COLD slots with only 0 available"
+            ),
+        )
+
+        assert oldest_warm.status is RequestStatus.FINISHED_ABORTED
+
+    def test_cold_resume_restores_before_scheduling_tokens(self):
+        self._pin_cold_pool_blocks("4")
+        scheduler = create_scheduler()
+        session = _add_waiting_session(
+            scheduler,
+            "cold-session",
+            last_activity_time=1.0,
+            arrival_time=1.0,
+        )
+        session.kv_cache_state = KVBlockState.COLD
+        session.hkv_demoted_block_keys = [(0, 0)]
+        session.status = RequestStatus.WAITING
+
+        scheduler_output = scheduler.schedule()
+
+        assert len(scheduler_output.kv_cache_state_transitions) == 1
+        transition = scheduler_output.kv_cache_state_transitions[0]
+        assert transition.previous_state is KVBlockState.COLD
+        assert transition.new_state is KVBlockState.WARM
+        assert transition.request_id == session.request_id
+        assert session.request_id not in scheduler_output.num_scheduled_tokens
+        assert session.kv_cache_state is KVBlockState.COLD
+
+        _ack_transitions(
+            scheduler,
+            scheduler_output.kv_cache_state_transitions,
+            KVCacheTransitionStatus.SUCCESS,
+        )
+        assert session.kv_cache_state is KVBlockState.HOT
+
+    def test_streaming_update_keeps_cold_until_restore(self):
+        scheduler = create_scheduler()
+        session = _add_waiting_session(
+            scheduler,
+            "cold-session",
+            last_activity_time=1.0,
+            arrival_time=1.0,
+        )
+        session.kv_cache_state = KVBlockState.COLD
+        session.status = RequestStatus.WAITING_FOR_STREAMING_REQ
+        scheduler.num_waiting_for_streaming_input = 1
+        update = StreamingUpdate(
+            mm_features=None,
+            prompt_token_ids=[7],
+            max_tokens=16,
+            arrival_time=5.0,
+            sampling_params=session.sampling_params,
+        )
+
+        scheduler._update_request_as_session(session, update)
+
+        assert session.kv_cache_state is KVBlockState.COLD
+        assert session.status is RequestStatus.WAITING
 
     def test_partial_warm_capacity_does_not_abort_idle_sessions(self):
         scheduler, sessions = _create_full_pressure_scheduler()

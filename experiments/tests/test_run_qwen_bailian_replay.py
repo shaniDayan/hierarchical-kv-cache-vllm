@@ -948,6 +948,28 @@ def test_warm_dtype_rejected_outside_mixed_mode():
         )
 
 
+def test_apply_hkv_environment_sets_cold_pool_from_args(monkeypatch):
+    monkeypatch.setenv("HKV_COLD_POOL_BLOCKS", "99")
+    apply_hkv_environment(make_replay_args())
+    assert os.environ["HKV_COLD_POOL_BLOCKS"] == "0"
+    assert os.environ["HKV_COLD_DEBUG"] == "0"
+
+    apply_hkv_environment(
+        make_replay_args(
+            experiment_mode="performance",
+            kv_mode="mixed",
+            max_tokens_per_turn=16,
+            demotion_start_utilization=0.8,
+            demotion_stop_utilization=0.65,
+            warm_pool_blocks=256,
+            cold_pool_blocks=1024,
+            cold_debug=True,
+        )
+    )
+    assert os.environ["HKV_COLD_POOL_BLOCKS"] == "1024"
+    assert os.environ["HKV_COLD_DEBUG"] == "1"
+
+
 def test_apply_hkv_environment_disables_resume_progress_debug(monkeypatch):
     monkeypatch.setenv("HKV_DEBUG_RESUME_PROGRESS", "1")
     apply_hkv_environment(make_replay_args())

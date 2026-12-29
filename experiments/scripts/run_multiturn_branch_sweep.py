@@ -746,6 +746,14 @@ def replay_command(
             "--demotion-stop-utilization",
             f"{args.demotion_stop_utilization:.2f}",
         ]
+        cold_pool_blocks = int(getattr(args, "cold_pool_blocks", 0) or 0)
+        if cold_pool_blocks > 0:
+            command[4:4] = [
+                "--cold-pool-blocks",
+                str(cold_pool_blocks),
+            ]
+            if getattr(args, "cold_debug", False):
+                command[4:4] = ["--cold-debug"]
     return command
 
 
@@ -1327,6 +1335,28 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("--warm-pool-blocks", type=int, default=DEFAULT_WARM_POOL_BLOCKS)
     parser.add_argument(
+        "--cold-pool-blocks",
+        type=int,
+        default=0,
+        help=(
+            "Pinned host COLD slots passed to mixed replays. "
+            "Default 0 leaves COLD off."
+        ),
+    )
+    parser.add_argument(
+        "--cold-debug",
+        action="store_true",
+        help="Pass --cold-debug to mixed replays when COLD is enabled.",
+    )
+    parser.add_argument(
+        "--use-current-checkout",
+        action="store_true",
+        help=(
+            "Evaluate the current working tree. Skip stash and branch checkout. "
+            "Required when COLD or other uncommitted changes must be measured."
+        ),
+    )
+    parser.add_argument(
         "--demotion-start-utilization",
         type=float,
         default=DEFAULT_DEMOTION_START,
@@ -1473,6 +1503,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         )
     if not 0.0 <= args.demotion_stop_utilization < args.demotion_start_utilization <= 1.0:
         parser.error("pressure thresholds must satisfy 0 <= stop < start <= 1")
+    if args.cold_pool_blocks < 0:
+        parser.error("--cold-pool-blocks must be non-negative")
+    if args.cold_debug and args.cold_pool_blocks <= 0:
+        parser.error("--cold-debug requires positive --cold-pool-blocks")
+    if args.use_current_checkout and args.max_parallel_jobs > 1:
+        parser.error("--use-current-checkout requires --max-parallel-jobs 1")
     seen_branches: set[str] = set()
     ordered_branches: list[str] = []
     for branch in args.branches:
@@ -1562,7 +1598,10 @@ def log_plan(args: argparse.Namespace, repo: Path, planned: Sequence[PlannedRun]
         )
         if item.needs_run:
             if item.branch != last_branch:
-                LOGGER.info("dry-run git fetch origin && git checkout %s", item.branch)
+                if getattr(args, "use_current_checkout", False):
+                    LOGGER.info("dry-run using current checkout for %s", item.branch)
+                else:
+                    LOGGER.info("dry-run git fetch origin && git checkout %s", item.branch)
                 last_branch = item.branch
             LOGGER.info(
                 "dry-run %s",
@@ -1734,6 +1773,8 @@ def worker_cli_args(
         str(args.total_kv_budget_bytes),
         "--warm-pool-blocks",
         str(args.warm_pool_blocks),
+        "--cold-pool-blocks",
+        str(getattr(args, "cold_pool_blocks", 0) or 0),
         "--demotion-start-utilization",
         str(args.demotion_start_utilization),
         "--demotion-stop-utilization",
@@ -1753,6 +1794,10 @@ def worker_cli_args(
         command.extend(["--force-rerun", item.branch])
     if not args.skip_existing:
         command.append("--no-skip-existing")
+    if getattr(args, "cold_debug", False):
+        command.append("--cold-debug")
+    if getattr(args, "use_current_checkout", False):
+        command.append("--use-current-checkout")
     return command
 
 
@@ -1984,6 +2029,15 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
     LOGGER.info("branches: %s", ", ".join(args.branches))
     LOGGER.info("modes: %s", ", ".join(mode.name for mode in modes))
     LOGGER.info(
+        "COLD pool blocks %s; debug %s; thresholds %.2f/%.2f",
+        args.cold_pool_blocks,
+        args.cold_debug,
+        args.demotion_start_utilization,
+        args.demotion_stop_utilization,
+    )
+    if args.use_current_checkout:
+        LOGGER.info("using current checkout; stash and branch checkout are skipped")
+    LOGGER.info(
         "slurm account %s; max parallel jobs %s",
         args.account or "(none)",
         args.max_parallel_jobs,
@@ -2173,7 +2227,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
     exit_code = 0
     checked_out: str | None = None
     try:
-        if not args.parallel_worker:
+        if not args.parallel_worker and not args.use_current_checkout:
             stash_tracked_changes(repo, state, store)
         for item in planned:
             record = state.record_for(item.branch, item.mode, item.path)
@@ -2223,7 +2277,9 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
             )
 
             try:
-                if checked_out != item.branch:
+                if args.use_current_checkout:
+                    checked_out = item.branch
+                elif checked_out != item.branch:
                     if args.parallel_worker:
                         commit = resolve_branch_commit(repo, item.branch)
                         run_git(repo, ["checkout", "--detach", commit])
@@ -2321,7 +2377,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 args, store, state, branch=item.branch, mode=item.mode, record=record
             )
     finally:
-        if not args.parallel_worker:
+        if not args.parallel_worker and not args.use_current_checkout:
             try:
                 restore_original_checkout(repo, state, store)
             except Exception:

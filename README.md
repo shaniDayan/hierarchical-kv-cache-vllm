@@ -14,10 +14,11 @@ In multi-turn serving, a session can sit idle between user messages while its KV
 | --- | --- | --- | --- |
 | HOT | FP16 KV blocks | GPU | Active requests, new tokens, incomplete tails, shared blocks (`ref_cnt > 1`), and the reserved null block |
 | WARM | INT8 by default, or packed INT4, with per-token per-head FP32 scales | GPU | Eligible complete private blocks of inactive resumable sessions |
+| COLD | The same INT8 or INT4 slot bytes as WARM, including scales | Pinned host memory | Optional spill target when the GPU WARM pool is full. Off unless `HKV_COLD_POOL_BLOCKS > 0`. |
 
 WARM is a dedicated GPU pool of `HKV_WARM_POOL_BLOCKS` slots. The pool is allocated on the first demotion and kept for the rest of the run. `--warm-dtype int8` / `HKV_WARM_DTYPE=int8` is the default. `--warm-dtype int4` stores two signed INT4 values per byte and keeps the same FP32 scale. For the Qwen3-0.6B layout used by the replay harness (28 layers, block size 16, 8 KV heads, head dimension 128), one WARM slot is 946,176 bytes in INT8 and 487,424 bytes in INT4.
 
-There is no CPU **COLD** storage on `main`. `KVBlockState.COLD` and an idle-time classifier remain in the tree; the worker executes `HOT → WARM` only. Optional host spill is implemented on [`feature/cold-cpu-restore`](#featurecold-cpu-restore).
+CPU **COLD** storage is optional on `main` and off by default. `HKV_COLD_POOL_BLOCKS=0` keeps the HOT/WARM path. A positive `--cold-pool-blocks` / `HKV_COLD_POOL_BLOCKS` copies idle INT8 or INT4 WARM slots to pinned host memory when the GPU WARM pool is full, then copies them back before the next turn. Attention still reads WARM. The earlier `feature/cold-cpu-restore` campaign directories did not set the host pool, so those JSON files are not COLD measurements. Launch the real COLD campaign with [`experiments/scripts/run_cold_campaign.py`](experiments/scripts/run_cold_campaign.py). Details are in [`experiments/docs/cold-path.md`](experiments/docs/cold-path.md).
 
 ### Pressure-aware demotion
 
@@ -61,7 +62,7 @@ The evaluated configuration uses the vLLM V2 model runner, Triton attention, FP1
 
 ## Feature branches
 
-The branches below are the experimental lines present in this repository. Four of them add capabilities that are not on `main`. The others are historical tips whose distinctive work has already landed on `main`, or earlier snapshots of the same prototype.
+The branches below are the experimental lines present in this repository. Three of them add capabilities that are not on `main`. The others are historical tips whose distinctive work has already landed on `main`, or earlier snapshots of the same prototype.
 
 Unmerged branches currently sit two commits behind `main` (`bdb2461` and `073aca4`, the multi-turn GSM8K branch-sweep and campaign wrappers). They already include packed INT4 WARM from `main`. None of these branches has a published, analyzed result table comparable to the baseline section below. Raw sweep JSON under `experiments/results/gsm8k_multiturn*` records later harness runs and is not treated here as a measured comparison.
 
@@ -69,7 +70,7 @@ Unmerged branches currently sit two commits behind `main` (`bdb2461` and `073aca
 
 #### `feature/cold-cpu-restore`
 
-Adds an optional CPU **COLD** tier. `HKV_COLD_POOL_BLOCKS=0` (the default) keeps the `main` HOT/WARM path. When the host pool size is greater than zero and a `HOT → WARM` move fails because the GPU WARM pool has no free slots, the next step copies the oldest idle WARM sessions to pinned host memory (`WARM → COLD`) and frees the GPU slots. Before that session’s next turn, the worker copies the INT8 (or INT4) slot bytes, including the inline FP32 scales, back into a free WARM slot (`COLD → WARM`). Attention still reads WARM; history is not restored to FP16. There is no prefetch. A full host pool falls back to aborting idle WARM sessions. The idle-time classifier still does not schedule `WARM → COLD`, and `HOT → COLD` remains rejected.
+Original COLD spill/restore branch. The same optional CPU **COLD** tier is now on `main`. `HKV_COLD_POOL_BLOCKS=0` (the default) keeps the HOT/WARM path. When the host pool size is greater than zero and a `HOT → WARM` move fails because the GPU WARM pool has no free slots, the next step copies the oldest idle WARM sessions to pinned host memory (`WARM → COLD`) and frees the GPU slots. Before that session’s next turn, the worker copies the INT8 (or INT4) slot bytes, including the inline FP32 scales, back into a free WARM slot (`COLD → WARM`). Attention still reads WARM; history is not restored to FP16. There is no prefetch. A full host pool falls back to aborting idle WARM sessions. The idle-time classifier still does not schedule `WARM → COLD`, and `HOT → COLD` remains rejected. Earlier campaign directories from this branch never set `HKV_COLD_POOL_BLOCKS`, so those JSON files are not COLD measurements.
 
 #### `feature/shared-warm-prefix`
 
@@ -142,7 +143,7 @@ On Lambda, request GPUs with the project account `proj-27w`. That account allows
 srun -A proj-27w -p all -c 2 --gres=gpu:1 --mem=32G --time=HH:MM:SS --pty bash
 ```
 
-The multi-turn GSM8K sweep and campaign wrappers default to that account and keep up to three branch/mode jobs in flight. Pass `--max-parallel-jobs 1` for sequential one-GPU mode. `--model Qwen/Qwen3-1.7B` selects Qwen3-1.7B; the default remains Qwen3-0.6B. Both models use the same 3.5 GiB KV budget, WARM-pool size, and demotion thresholds because they share the 28-layer, 8-KV-head, head-dim-128 layout. A 150-session Bailian Mixed run on Qwen3-1.7B stalled and timed out after All-HOT completed, so watch Mixed pressure runs at that size.
+The multi-turn GSM8K sweep and campaign wrappers default to that account and keep up to three branch/mode jobs in flight. Pass `--max-parallel-jobs 1` for sequential one-GPU mode. `--model Qwen/Qwen3-1.7B` selects Qwen3-1.7B; the default remains Qwen3-0.6B. Both models use the same 3.5 GiB KV budget, WARM-pool size, and demotion thresholds because they share the 28-layer, 8-KV-head, head-dim-128 layout. Qwen3-1.7B plus that KV budget needs a 12 GB GPU; on Lambda, pass `--exclude lambda2` or `--constraint gpu_mem:12GB` so jobs stay off the 8 GB RTX 2080 node. A 150-session Bailian Mixed run on Qwen3-1.7B stalled and timed out after All-HOT completed, so watch Mixed pressure runs at that size.
 
 The following paired run illustrates the 125-session capacity experiment. Replace `TRACE` with the path to the prepared Qwen-BaiLian Trace A JSONL. Run All-HOT first; Mixed uses its JSON output to check that the paired workload matches. The script sets the required HKV runtime environment for each mode.
 
@@ -178,7 +179,20 @@ python experiments/scripts/run_qwen_bailian_replay.py \
 
 The runner also provides a `correctness` experiment mode and a `uniform-int8` KV mode. Performance mode requires an explicit positive persistent KV budget and `--max-tokens-per-turn` greater than one. Mixed runs require both pressure thresholds, a positive WARM-pool size, and the paired `--baseline-json`. `--warm-dtype int4` is valid only in mixed mode. `--model Qwen/Qwen3-1.7B` is accepted by the same persistent-budget check. For a natural-text quality evaluation, see the CLI options in `run_hkv_gsm8k_resume_quality.py` and use the same dataset and question indices for the two modes.
 
-Feature-branch engines are selected by checking out that branch before launching the same harnesses. Branch-specific flags such as `HKV_COLD_POOL_BLOCKS` and `--kv-cache-hot-recency-window-blocks` exist only on the corresponding branch.
+Feature-branch engines are selected by checking out that branch before launching the same harnesses. `--kv-cache-hot-recency-window-blocks` still exists only on `feature/recency-window`. COLD is enabled on this checkout with `--cold-pool-blocks` or `HKV_COLD_POOL_BLOCKS`.
+
+The COLD-enabled GSM8K campaign is prepared, not started, with:
+
+```bash
+conda activate vllm024
+cd /home/shani.dayan/kv_cache_project
+PYTHONPATH=$PWD python experiments/scripts/run_cold_campaign.py \
+  --dry-run --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB \
+  --max-parallel-jobs 3 \
+  --results-root /home/shani.dayan/kv_cache_project/experiments/results
+```
+
+The launcher uses this `main` checkout, mixed INT8 and mixed INT4, WARM pools 512, 1024, and 1536, COLD pool 1024, and the original thresholds `0.70/0.55` on Qwen3-0.6B and Qwen3-1.7B. Omit `--dry-run` only when you intend to allocate GPUs. Results go to `experiments/results/gsm8k_multiturn_cold_enabled_*`. After each run, check the engine log for `HKV COLD metrics` (`spilled_blocks`, `restored_blocks`, `dropped_cold_blocks`, and scheduler `host_full_abort_sessions`).
 
 ## Repository map
 
@@ -189,6 +203,8 @@ Feature-branch engines are selected by checking out that branch before launching
 | [`experiments/scripts/run_hkv_gsm8k_resume_quality.py`](experiments/scripts/run_hkv_gsm8k_resume_quality.py) | Two-turn GSM8K resume-quality experiment and WARM-read evidence |
 | [`experiments/scripts/run_gsm8k_multiturn_replay.py`](experiments/scripts/run_gsm8k_multiturn_replay.py) | Timed multi-turn GSM8K replay used by later harness sweeps |
 | [`experiments/scripts/run_multiturn_branch_sweep.py`](experiments/scripts/run_multiturn_branch_sweep.py) | Branch and KV-mode sweep orchestrator |
+| [`experiments/scripts/run_cold_campaign.py`](experiments/scripts/run_cold_campaign.py) | Parallel COLD-enabled mixed INT8/INT4 campaign launcher |
+| [`experiments/scripts/run_cold_enabled_campaigns.py`](experiments/scripts/run_cold_enabled_campaigns.py) | Older sequential COLD campaign wrapper |
 | [`experiments/scripts/qwen_bailian_trace.py`](experiments/scripts/qwen_bailian_trace.py) | Trace parsing and session construction |
 | [`experiments/tests/`](experiments/tests) | Experiment and replay tests |
 | [`experiments/notebooks/`](experiments/notebooks) | Exploratory analyses and evaluation notebooks |
@@ -197,8 +213,8 @@ Feature-branch engines are selected by checking out that branch before launching
 
 ## Limitations
 
-The prototype runs on one GPU, with tensor, pipeline, and data parallel sizes of one. Mixed attention is implemented on the Triton backend. The WARM pool has a fixed size after the first demotion. On `main`, both tiers stay on the GPU, shared prefix blocks stay HOT, and demotion quantizes on the current CUDA stream.
+The prototype runs on one GPU, with tensor, pipeline, and data parallel sizes of one. Mixed attention is implemented on the Triton backend. The WARM pool has a fixed size after the first demotion. HOT and WARM stay on the GPU. Optional COLD slots live in pinned host memory and are copied back to WARM before attention. Shared prefix blocks stay HOT, and demotion quantizes on the current CUDA stream.
 
 When both All-HOT and Mixed exceed capacity, neither completes the full Bailian trace. The quality experiment and the capacity replay answer different questions: replay inputs are deterministically reconstructed from trace hashes and do not measure natural-language answer quality. The GSM8K sample is limited to 100 questions and a 512-token output cap.
 
-The documented baseline tables measure All-HOT against Mixed INT8. Packed INT4 WARM is implemented on `main`, and the unmerged branches add COLD spill, shared WARM prefixes, overlapped demotion, and a HOT recency window. Those extensions still share the single-GPU Triton scope, and they do not yet have analyzed result tables in this README. Extending the design to other attention backends, distributed execution, and a resized WARM pool remains future work.
+The documented baseline tables measure All-HOT against Mixed INT8. Packed INT4 WARM and optional COLD spill are implemented on `main`. The remaining unmerged branches add shared WARM prefixes, overlapped demotion, and a HOT recency window. Those extensions still share the single-GPU Triton scope, and they do not yet have analyzed result tables in this README. Extending the design to other attention backends, distributed execution, and a resized WARM pool remains future work.

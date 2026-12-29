@@ -20,6 +20,9 @@ Pass ``--max-parallel-jobs 1`` for sequential one-GPU mode.
 ``--model Qwen/Qwen3-1.7B`` targets Qwen3-1.7B with the same KV budget,
 WARM-pool sizes, and demotion thresholds. Watch 150-session Mixed runs on
 1.7B: an earlier Bailian Mixed replay at that size stalled and timed out.
+Qwen3-1.7B plus the 3.5 GiB KV budget needs a 12 GB GPU. On Lambda, pass
+``--exclude lambda2`` or ``--constraint gpu_mem:12GB`` so Slurm does not
+place those jobs on the 8 GB RTX 2080 node.
 
 Default campaign order:
 
@@ -247,6 +250,10 @@ def sweep_command(
         command.extend(["--account", args.account])
     if args.qos:
         command.extend(["--qos", args.qos])
+    if args.exclude:
+        command.extend(["--exclude", args.exclude])
+    if args.constraint:
+        command.extend(["--constraint", args.constraint])
     if args.dry_run:
         command.append("--dry-run")
     if args.no_srun:
@@ -335,6 +342,22 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser.add_argument("--cpus-per-task", type=int, default=2)
     parser.add_argument("--job-name", default="gsm8k-branch-sweep")
     parser.add_argument(
+        "--exclude",
+        default="",
+        help=(
+            "Slurm node list to skip, forwarded to the inner sweep. "
+            "Use lambda2 for Qwen3-1.7B so jobs stay off the 8 GB GPUs."
+        ),
+    )
+    parser.add_argument(
+        "--constraint",
+        default="",
+        help=(
+            "Slurm node feature constraint, forwarded to the inner sweep. "
+            "Use gpu_mem:12GB for Qwen3-1.7B."
+        ),
+    )
+    parser.add_argument(
         "--log-level",
         default="INFO",
         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
@@ -410,6 +433,12 @@ def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
         args.account or "(none)",
         args.max_parallel_jobs,
     )
+    if args.exclude or args.constraint:
+        LOGGER.info(
+            "slurm exclude %s; constraint %s",
+            args.exclude or "(none)",
+            args.constraint or "(none)",
+        )
     LOGGER.info("campaigns: %s", ", ".join(args.campaigns))
 
     exit_code = 0

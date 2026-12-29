@@ -637,6 +637,48 @@ def _get_hkv_per_token_head_scale_views(
     return k_scale_cache, v_scale_cache, head_size
 
 
+def copy_hkv_kv_slots(
+    *,
+    src_kv_caches: dict[str, torch.Tensor],
+    dst_kv_caches: dict[str, torch.Tensor],
+    src_slot_ids: Sequence[int],
+    dst_slot_ids: Sequence[int],
+) -> None:
+    """Copy whole KV slots, including inline scales, between two pools.
+
+    Shared layers are copied once. A CUDA copy is fenced before return.
+    """
+    if len(src_slot_ids) != len(dst_slot_ids):
+        raise ValueError("source and destination slot counts must match")
+    if not src_slot_ids:
+        return
+    layer_names = src_kv_caches.keys() & dst_kv_caches.keys()
+    if not layer_names:
+        raise ValueError("No matching KV caches to copy")
+
+    seen: set[int] = set()
+    needs_fence = False
+    for layer_name in layer_names:
+        src = src_kv_caches[layer_name]
+        dst = dst_kv_caches[layer_name]
+        source_ptr = src.untyped_storage().data_ptr()
+        if source_ptr in seen:
+            continue
+        seen.add(source_ptr)
+        if src.shape[1:] != dst.shape[1:] or src.dtype != dst.dtype:
+            raise ValueError("KV slot layouts must match")
+        gathered = src.index_select(
+            0,
+            torch.tensor(list(src_slot_ids), dtype=torch.int64, device=src.device),
+        )
+        if src.device.type == "cuda" or dst.device.type == "cuda":
+            needs_fence = True
+        for row, dst_slot in enumerate(dst_slot_ids):
+            dst[dst_slot].copy_(gathered[row], non_blocking=True)
+    if needs_fence and torch.cuda.is_available():
+        torch.cuda.current_stream().synchronize()
+
+
 def quantize_hkv_blocks_to_warm(
     *,
     hot_kv_caches: dict[str, torch.Tensor],
