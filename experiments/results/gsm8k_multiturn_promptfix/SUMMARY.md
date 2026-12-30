@@ -1,0 +1,7 @@
+# GSM8K prompt-fix and COLD campaign results
+
+Exact match is completed sessions whose closing answer equals the GSM8K gold value.
+
+| Result directory | File | Mode | Exact | Parse failures | Completed | Evicted |
+| --- | --- | --- | --- | --- | --- | --- |
+| gsm8k_multiturn_promptfix | main_mixed_int8.json | mixed int8 | 73/200 | 12 | 200 | 151 |
