@@ -1,0 +1,27 @@
+{
+  "schema_version": "gsm8k-multiturn-branch-sweep-1.1",
+  "updated_at": "2026-12-30T02:25:35+00:00",
+  "original_branch": null,
+  "original_commit": null,
+  "stash_created": false,
+  "branches": {
+    "main": {
+      "mixed-int8": {
+        "status": "done",
+        "start_time": "2026-12-30T01:09:27+00:00",
+        "end_time": "2026-12-30T02:25:21+00:00",
+        "result_json": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_warm512_Qwen_Qwen3-1.7B_promptfix/main_mixed_int8.json",
+        "exit_code": 0,
+        "last_error": null
+      },
+      "mixed-int4": {
+        "status": "done",
+        "start_time": "2026-12-30T01:09:57+00:00",
+        "end_time": "2026-12-30T02:25:35+00:00",
+        "result_json": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_warm512_Qwen_Qwen3-1.7B_promptfix/main_mixed_int4.json",
+        "exit_code": 0,
+        "last_error": null
+      }
+    }
+  }
+}

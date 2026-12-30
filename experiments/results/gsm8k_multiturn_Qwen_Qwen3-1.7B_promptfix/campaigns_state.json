@@ -8,7 +8,15 @@
       "exit_code": 0,
       "result_dir": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix",
       "warm_pool_blocks": 1024
+    },
+    "warm-512": {
+      "status": "done",
+      "start_time": "2026-12-30T01:08:53+00:00",
+      "end_time": "2026-12-30T02:25:40+00:00",
+      "exit_code": 0,
+      "result_dir": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_warm512_Qwen_Qwen3-1.7B_promptfix",
+      "warm_pool_blocks": 512
     }
   },
-  "updated_at": "2026-12-30T01:08:49+00:00"
+  "updated_at": "2026-12-30T02:25:40+00:00"
 }
