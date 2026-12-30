@@ -6,3 +6,4 @@ Exact match is completed sessions whose closing answer equals the GSM8K gold val
 | --- | --- | --- | --- | --- | --- | --- |
 | gsm8k_multiturn_promptfix | main_all_hot.json | all-hot | 71/200 | 13 | 200 | 157 |
 | gsm8k_multiturn_promptfix | main_mixed_int8.json | mixed int8 | 73/200 | 12 | 200 | 151 |
+| gsm8k_multiturn_promptfix | main_uniform_int8.json | uniform-int8 | 73/200 | 6 | 200 | 0 |
