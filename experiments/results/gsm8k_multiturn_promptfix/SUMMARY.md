@@ -11,3 +11,4 @@ Exact match is completed sessions whose closing answer equals the GSM8K gold val
 | gsm8k_multiturn_warm512_promptfix | main_mixed_int8.json | mixed int8 | 73/200 | 13 | 200 | 166 |
 | gsm8k_multiturn_warm512_promptfix | main_mixed_int4.json | mixed int4 | 69/200 | 12 | 200 | 150 |
 | gsm8k_multiturn_warm1536_promptfix | main_mixed_int8.json | mixed int8 | 73/200 | 12 | 200 | 101 |
+| gsm8k_multiturn_warm1536_promptfix | main_mixed_int4.json | mixed int4 | 59/200 | 11 | 200 | 40 |
