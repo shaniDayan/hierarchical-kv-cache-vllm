@@ -1,0 +1,14 @@
+{
+  "schema_version": "gsm8k-multiturn-campaigns-1.0",
+  "campaigns": {
+    "finish-1024": {
+      "status": "done",
+      "start_time": "2026-12-29T22:36:23+00:00",
+      "end_time": "2026-12-30T01:08:49+00:00",
+      "exit_code": 0,
+      "result_dir": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix",
+      "warm_pool_blocks": 1024
+    }
+  },
+  "updated_at": "2026-12-30T01:08:49+00:00"
+}

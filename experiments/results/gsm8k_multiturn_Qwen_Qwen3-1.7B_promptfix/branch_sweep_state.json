@@ -1,0 +1,43 @@
+{
+  "schema_version": "gsm8k-multiturn-branch-sweep-1.1",
+  "updated_at": "2026-12-30T01:08:44+00:00",
+  "original_branch": null,
+  "original_commit": null,
+  "stash_created": false,
+  "branches": {
+    "main": {
+      "mixed-int8": {
+        "status": "done",
+        "start_time": "2026-12-29T22:37:01+00:00",
+        "end_time": "2026-12-29T23:52:41+00:00",
+        "result_json": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix/main_mixed_int8.json",
+        "exit_code": 0,
+        "last_error": null
+      },
+      "all-hot": {
+        "status": "done",
+        "start_time": "2026-12-29T22:37:30+00:00",
+        "end_time": "2026-12-29T23:53:04+00:00",
+        "result_json": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix/main_all_hot.json",
+        "exit_code": 0,
+        "last_error": null
+      },
+      "uniform-int8": {
+        "status": "done",
+        "start_time": "2026-12-29T22:38:01+00:00",
+        "end_time": "2026-12-29T23:53:35+00:00",
+        "result_json": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix/main_uniform_int8.json",
+        "exit_code": 0,
+        "last_error": null
+      },
+      "mixed-int4": {
+        "status": "done",
+        "start_time": "2026-12-29T23:52:51+00:00",
+        "end_time": "2026-12-30T01:08:44+00:00",
+        "result_json": "/home/shani.dayan/kv_cache_project/experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix/main_mixed_int4.json",
+        "exit_code": 0,
+        "last_error": null
+      }
+    }
+  }
+}
