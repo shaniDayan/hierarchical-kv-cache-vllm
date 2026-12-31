@@ -1,0 +1,40 @@
+#!/bin/sh
+# Refuse to push blobs that GitHub will reject.
+# Hard limit is 100 MiB; this hook stops at 90 MiB.
+set -eu
+
+limit_bytes=$((90 * 1024 * 1024))
+remote="$1"
+url="$2"
+failed=0
+
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ -n "${local_sha:-}" ] || continue
+  case "$local_sha" in
+    0000000000000000000000000000000000000000) continue ;;
+  esac
+
+  if [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
+    range="$local_sha"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+
+  git rev-list --objects "$range" | while read -r sha path; do
+    [ -n "${path:-}" ] || continue
+    size=$(git cat-file -s "$sha" 2>/dev/null || echo 0)
+    if [ "$size" -ge "$limit_bytes" ]; then
+      echo "pre-push: refusing $path ($size bytes) on $remote $url" >&2
+      echo "$path" >> .git/pre-push-oversized
+    fi
+  done
+done
+
+if [ -f .git/pre-push-oversized ]; then
+  echo "pre-push: oversized files would be rejected by GitHub:" >&2
+  cat .git/pre-push-oversized >&2
+  rm -f .git/pre-push-oversized
+  exit 1
+fi
+
+exit 0

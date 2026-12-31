@@ -1,0 +1,4 @@
+# Experiment logs stay on disk and out of git. The campaign launcher
+# force-adds them; the pre-commit hook also unstages *.log.
+*.log
+*.log.*

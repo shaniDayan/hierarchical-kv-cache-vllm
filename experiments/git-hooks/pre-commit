@@ -1,0 +1,32 @@
+#!/bin/sh
+# Keep experiment logs and oversized files out of commits.
+# The campaign launcher force-adds *.log; this hook unstages those files
+# so a commit can still succeed with the JSON results.
+set -eu
+
+limit_bytes=$((90 * 1024 * 1024))
+unstaged=""
+
+# Unstage every staged log. Root .gitignore already ignores *.log, but
+# `git add -f` bypasses that.
+logs=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '\.log$' || true)
+if [ -n "$logs" ]; then
+  printf '%s\n' "$logs" | while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    git reset -q HEAD -- "$path" || true
+    echo "pre-commit: left log unstaged: $path" >&2
+  done
+fi
+
+# Unstage any remaining staged file at or above 90 MiB.
+git diff --cached --name-only --diff-filter=ACMR | while IFS= read -r path; do
+  [ -n "$path" ] || continue
+  [ -f "$path" ] || continue
+  size=$(wc -c < "$path" | tr -d ' ')
+  if [ "$size" -ge "$limit_bytes" ]; then
+    git reset -q HEAD -- "$path" || true
+    echo "pre-commit: left oversized file unstaged ($size bytes): $path" >&2
+  fi
+done
+
+exit 0
