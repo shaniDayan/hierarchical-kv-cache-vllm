@@ -51,3 +51,6 @@ Exact match is completed sessions whose closing answer equals the GSM8K gold val
 | Qwen_Qwen3-0.6B | all_hot_temp0p0.json | all-hot | 70/200 | 13 | 200 | 157 |
 | Qwen_Qwen3-0.6B | all_hot_temp0p7.json | all-hot | 90/200 | 5 | 200 | 150 |
 | Qwen_Qwen3-0.6B | mixed_int8_temp0p0.json | mixed int8 | 75/200 | 11 | 200 | 151 |
+| Qwen_Qwen3-0.6B | mixed_int8_temp0p7.json | mixed int8 | 86/200 | 5 | 200 | 140 |
+| Qwen_Qwen3-0.6B | mixed_int4_temp0p0.json | mixed int4 | 58/200 | 11 | 200 | 112 |
+| Qwen_Qwen3-0.6B | mixed_int4_temp0p7.json | mixed int4 | 72/200 | 8 | 200 | 99 |
