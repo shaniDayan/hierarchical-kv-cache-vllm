@@ -16,6 +16,7 @@ from experiments.scripts.run_multiturn_branch_sweep import (
     enable_feature_temperature_support,
     infer_source_repo,
     link_runtime_inputs,
+    overlay_prompt_fix,
     parse_args,
     replay_command,
     srun_command,
@@ -90,6 +91,47 @@ def test_replay_command_passes_model_and_keeps_budget(tmp_path):
     assert command[command.index("--demotion-start-utilization") + 1] == "0.70"
     assert command[command.index("--demotion-stop-utilization") + 1] == "0.55"
     assert "--cold-pool-blocks" not in command
+
+
+def test_overlay_prompt_fix_copies_harness_and_can_disable_cold(tmp_path):
+    source = tmp_path / "source"
+    dest = tmp_path / "dest"
+    for relative, text in (
+        ("experiments/scripts/gsm8k_multiturn.py", "FIXED_PROMPT = True\n"),
+        ("experiments/scripts/hkv_gsm8k.py", "FIXED_PARSER = True\n"),
+        (
+            "experiments/scripts/run_gsm8k_multiturn_replay.py",
+            "parser.add_argument('--cold-pool-blocks')\n",
+        ),
+    ):
+        path = source / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+        dest_path = dest / relative
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        dest_path.write_text(
+            text if relative.endswith("run_gsm8k_multiturn_replay.py") else "OLD = True\n",
+            encoding="utf-8",
+        )
+    overlay_prompt_fix(source, dest)
+    assert (dest / "experiments/scripts/gsm8k_multiturn.py").read_text(
+        encoding="utf-8"
+    ) == "FIXED_PROMPT = True\n"
+    args = parse_args(
+        [
+            "--max-parallel-jobs",
+            "1",
+            "--no-srun",
+            "--overlay-prompt-fix",
+        ]
+    )
+    command = replay_command(
+        args,
+        dest,
+        MODE_BY_NAME["mixed-int8"],
+        dest / "feature_cold-cpu-restore_mixed_int8.json",
+    )
+    assert command[command.index("--cold-pool-blocks") + 1] == "0"
 
 
 def test_replay_command_passes_cold_pool_and_custom_thresholds(tmp_path):

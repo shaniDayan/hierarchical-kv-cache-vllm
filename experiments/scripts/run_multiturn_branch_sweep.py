@@ -95,6 +95,10 @@ DEFAULT_BRANCHES: tuple[str, ...] = (
 
 DEFAULT_REPLAY_RELATIVE = Path("experiments/scripts/run_gsm8k_multiturn_replay.py")
 DEFAULT_BAILIAN_RELATIVE = Path("experiments/scripts/run_qwen_bailian_replay.py")
+PROMPT_FIX_OVERLAY_FILES: tuple[str, ...] = (
+    "experiments/scripts/gsm8k_multiturn.py",
+    "experiments/scripts/hkv_gsm8k.py",
+)
 DEFAULT_TEMPERATURE = 0.0
 # vLLM SamplingParams accepts temperatures in [0, 2]. Zero is greedy.
 MAX_TEMPERATURE = 2.0
@@ -710,6 +714,55 @@ def child_environment(repo: Path) -> dict[str, str]:
     return env
 
 
+def prompt_fix_overlay_dir(result_dir: Path) -> Path:
+    return result_dir / ".promptfix-overlay"
+
+
+def stash_prompt_fix_overlay(source_repo: Path, result_dir: Path) -> Path:
+    """Keep the fixed-prompt harness where a later branch checkout cannot hide it."""
+    overlay_root = prompt_fix_overlay_dir(result_dir)
+    for relative in PROMPT_FIX_OVERLAY_FILES:
+        source = source_repo / relative
+        destination = overlay_root / relative
+        if not source.is_file():
+            raise RuntimeError(f"prompt-fix overlay source is missing: {source}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+    return overlay_root
+
+
+def overlay_prompt_fix(source_repo: Path, destination_repo: Path) -> None:
+    """Copy the fixed-prompt harness onto a feature-branch checkout."""
+    for relative in PROMPT_FIX_OVERLAY_FILES:
+        source = source_repo / relative
+        destination = destination_repo / relative
+        if not source.is_file():
+            raise RuntimeError(f"prompt-fix overlay source is missing: {source}")
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(source, destination)
+        LOGGER.info("overlaid fixed-prompt harness %s -> %s", source, destination)
+
+
+def maybe_overlay_prompt_fix(
+    args: argparse.Namespace,
+    *,
+    destination_repo: Path,
+    result_dir: Path,
+    branch: str,
+    source_repo: Path | None = None,
+) -> None:
+    if not getattr(args, "overlay_prompt_fix", False) or branch == "main":
+        return
+    overlay_root = prompt_fix_overlay_dir(result_dir)
+    if not (overlay_root / PROMPT_FIX_OVERLAY_FILES[0]).is_file():
+        if source_repo is None:
+            raise RuntimeError(
+                f"prompt-fix overlay stash is missing under {overlay_root}"
+            )
+        overlay_root = stash_prompt_fix_overlay(source_repo, result_dir)
+    overlay_prompt_fix(overlay_root, destination_repo)
+
+
 def requested_temperature(args: argparse.Namespace) -> float:
     return float(getattr(args, "temperature", DEFAULT_TEMPERATURE) or 0.0)
 
@@ -842,11 +895,31 @@ def maybe_enable_feature_temperature(
     enable_feature_temperature_support(repo)
 
 
+def replay_script_supports_cold_pool(repo: Path, branch: str | None = None) -> bool:
+    replay = repo / DEFAULT_REPLAY_RELATIVE
+    text = ""
+    if branch:
+        shown = subprocess.run(
+            ["git", "show", f"{branch}:{DEFAULT_REPLAY_RELATIVE.as_posix()}"],
+            cwd=repo,
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if shown.returncode == 0:
+            text = shown.stdout
+    if not text and replay.is_file():
+        text = replay.read_text(encoding="utf-8")
+    return "--cold-pool-blocks" in text
+
+
 def replay_command(
     args: argparse.Namespace,
     repo: Path,
     mode: ModeSpec,
     result_json: Path,
+    *,
+    branch: str | None = None,
 ) -> list[str]:
     replay_script = Path(args.replay_script)
     if not replay_script.is_absolute():
@@ -890,6 +963,11 @@ def replay_command(
             ]
             if getattr(args, "cold_debug", False):
                 command[4:4] = ["--cold-debug"]
+        elif (
+            getattr(args, "overlay_prompt_fix", False)
+            and replay_script_supports_cold_pool(repo, branch)
+        ):
+            command[4:4] = ["--cold-pool-blocks", "0"]
     temperature = requested_temperature(args)
     if temperature != 0.0:
         command.extend(["--temperature", f"{temperature:g}"])
@@ -1524,6 +1602,15 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--overlay-prompt-fix",
+        action="store_true",
+        help=(
+            "After checking out a feature branch, copy the current checkout's "
+            "fixed-prompt GSM8K harness onto that worktree. Mixed jobs on a "
+            "replay that accepts --cold-pool-blocks also pass 0 so COLD stays off."
+        ),
+    )
+    parser.add_argument(
         "--demotion-start-utilization",
         type=float,
         default=DEFAULT_DEMOTION_START,
@@ -1788,6 +1875,11 @@ def log_plan(args: argparse.Namespace, repo: Path, planned: Sequence[PlannedRun]
                 else:
                     LOGGER.info("dry-run git fetch origin && git checkout %s", item.branch)
                 last_branch = item.branch
+            if getattr(args, "overlay_prompt_fix", False) and item.branch != "main":
+                LOGGER.info(
+                    "dry-run overlay fixed-prompt harness onto %s",
+                    item.branch,
+                )
             if requested_temperature(args) != 0.0 and item.branch != "main":
                 LOGGER.info(
                     "dry-run enable --temperature %s on %s",
@@ -1796,7 +1888,11 @@ def log_plan(args: argparse.Namespace, repo: Path, planned: Sequence[PlannedRun]
                 )
             LOGGER.info(
                 "dry-run %s",
-                format_command(replay_command(args, repo, item.mode, item.path)),
+                format_command(
+                    replay_command(
+                        args, repo, item.mode, item.path, branch=item.branch
+                    )
+                ),
             )
 
 
@@ -1989,6 +2085,8 @@ def worker_cli_args(
         command.append("--cold-debug")
     if getattr(args, "use_current_checkout", False):
         command.append("--use-current-checkout")
+    if getattr(args, "overlay_prompt_fix", False):
+        command.append("--overlay-prompt-fix")
     temperature = requested_temperature(args)
     if temperature != 0.0:
         command.extend(["--temperature", f"{temperature:g}"])
@@ -2015,6 +2113,8 @@ def run_parallel_coordinator(
     """Keep up to ``max_parallel_jobs`` one-GPU workers in flight."""
     source_script = Path(__file__).resolve()
     survival_script = copy_survival_script(source_script, result_dir)
+    if getattr(args, "overlay_prompt_fix", False):
+        stash_prompt_fix_overlay(repo, result_dir)
     worktree_root = worktree_root_for(args, result_dir)
     slots = [
         ParallelSlot(index=index, worktree=worktree_root / f"slot{index}")
@@ -2101,6 +2201,13 @@ def run_parallel_coordinator(
                 try:
                     commit = resolve_branch_commit(repo, item.branch)
                     ensure_slot_worktree(repo, slot.worktree, commit)
+                    maybe_overlay_prompt_fix(
+                        args,
+                        destination_repo=slot.worktree,
+                        result_dir=result_dir,
+                        branch=item.branch,
+                        source_repo=repo,
+                    )
                 except Exception as exc:
                     LOGGER.exception("could not prepare worktree for %s", label)
                     record = state.record_for(item.branch, item.mode, item.path)
@@ -2405,6 +2512,8 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
     install_signal_handlers()
     copy_survival_script(source_script, result_dir)
     result_dir.mkdir(parents=True, exist_ok=True)
+    if getattr(args, "overlay_prompt_fix", False):
+        stash_prompt_fix_overlay(repo, result_dir)
     recover_interrupted_runs(args, state, store, result_dir)
     planned = plan_runs(args, state, result_dir)
 
@@ -2487,6 +2596,13 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     else:
                         checkout_branch(repo, item.branch)
                     checked_out = item.branch
+                maybe_overlay_prompt_fix(
+                    args,
+                    destination_repo=repo,
+                    result_dir=item.path.parent,
+                    branch=item.branch,
+                    source_repo=infer_source_repo(item.path.parent),
+                )
                 maybe_enable_feature_temperature(args, repo, item.branch)
                 replay_script = Path(args.replay_script)
                 if not replay_script.is_absolute():
@@ -2495,7 +2611,9 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     raise RuntimeError(
                         f"{replay_script} is missing on branch {item.branch}"
                     )
-                command = replay_command(args, repo, item.mode, item.path)
+                command = replay_command(
+                    args, repo, item.mode, item.path, branch=item.branch
+                )
                 capture_log = item.path.with_suffix(".sweep.log")
                 child_exit = run_replay(
                     command, repo=repo, env=env, capture_log=capture_log

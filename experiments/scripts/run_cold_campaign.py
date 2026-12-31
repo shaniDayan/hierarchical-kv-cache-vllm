@@ -28,6 +28,7 @@ Example::
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import shlex
@@ -285,6 +286,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Concurrent one-GPU jobs. Default: %(default)s",
     )
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument(
+        "--no-skip-existing",
+        action="store_true",
+        help="Rerun jobs even when the result JSON is already complete.",
+    )
     parser.add_argument("--no-srun", action="store_true")
     parser.add_argument("--partition", default="all")
     parser.add_argument("--account", default=os.environ.get("SLURM_ACCOUNT", "proj-27w"))
@@ -311,6 +317,31 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     if any(size <= 0 for size in args.warm_pool_blocks):
         parser.error("--warm-pool-blocks values must be positive")
     return args
+
+
+def result_json_is_complete(
+    path: Path, *, model: str, max_sessions: int
+) -> bool:
+    if not path.is_file():
+        return False
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return False
+    if not isinstance(payload, dict):
+        return False
+    termination = payload.get("termination")
+    validation = payload.get("validation")
+    if not isinstance(termination, dict) or not isinstance(validation, dict):
+        return False
+    return (
+        payload.get("model") == model
+        and payload.get("completed_sessions") == max_sessions
+        and payload.get("selected_sessions") == max_sessions
+        and termination.get("status") == "completed"
+        and not termination.get("timed_out")
+        and validation.get("passed") is True
+    )
 
 
 def planned_runs(
@@ -399,6 +430,15 @@ def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
             result_json,
         )
         LOGGER.info("%s", format_command(command))
+        if (
+            not args.dry_run
+            and not args.no_skip_existing
+            and result_json_is_complete(
+                result_json, model=model, max_sessions=args.max_sessions
+            )
+        ):
+            LOGGER.info("skipping %s; matching result JSON already exists", job_name)
+            continue
         jobs.append((job_name, command, result_json))
 
     if args.dry_run:

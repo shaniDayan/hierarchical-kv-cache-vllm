@@ -488,6 +488,8 @@ def build_replay_turns(
     *,
     time_scale: float,
 ) -> list[ReplayTurn]:
+    if "original_question" not in conversation:
+        attach_original_questions([conversation])
     turns: list[ReplayTurn] = []
     consumed = 0
     for turn in conversation["turns"]:

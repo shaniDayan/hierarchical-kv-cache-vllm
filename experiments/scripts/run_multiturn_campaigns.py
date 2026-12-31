@@ -50,7 +50,7 @@ import os
 import shlex
 import subprocess
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Sequence
@@ -273,6 +273,8 @@ def sweep_command(
         command.append("--dry-run")
     if args.no_srun:
         command.append("--no-srun")
+    if getattr(args, "overlay_prompt_fix", False):
+        command.append("--overlay-prompt-fix")
     temperature = float(getattr(args, "temperature", 0.0) or 0.0)
     if temperature != 0.0:
         command.extend(["--temperature", f"{temperature:g}"])
@@ -298,6 +300,24 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         nargs="+",
         default=list(DEFAULT_BRANCHES),
         help="Branches passed to every campaign. Default: %(default)s",
+    )
+    parser.add_argument(
+        "--modes",
+        nargs="+",
+        default=None,
+        choices=list(ALL_MODES),
+        help=(
+            "Optional mode override. finish-1024 uses these modes. "
+            "WARM-size campaigns keep only the mixed modes from this list."
+        ),
+    )
+    parser.add_argument(
+        "--overlay-prompt-fix",
+        action="store_true",
+        help=(
+            "Pass --overlay-prompt-fix to the inner branch sweep so feature "
+            "branches run the current checkout's fixed GSM8K prompt."
+        ),
     )
     parser.add_argument("--repo-root", type=Path, default=None)
     parser.add_argument(
@@ -454,6 +474,16 @@ def run_campaigns(args: argparse.Namespace, repo: Path) -> int:
     campaigns = default_campaigns(
         repo, args.branches, args.model, args.result_suffix
     )
+    if args.modes:
+        selected = tuple(args.modes)
+        mixed_selected = tuple(mode for mode in selected if mode in MIXED_MODES)
+        campaigns = {
+            name: replace(
+                campaign,
+                modes=selected if name == "finish-1024" else (mixed_selected or campaign.modes),
+            )
+            for name, campaign in campaigns.items()
+        }
     base_result_dir = campaigns["finish-1024"].result_dir
     state_path = (
         args.campaign_state.expanduser().resolve()

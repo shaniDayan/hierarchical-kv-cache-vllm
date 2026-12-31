@@ -139,6 +139,8 @@ def test_replay_turns_scale_time_and_keep_one_session():
     assert turns[0].send_at_seconds == 0.0
     assert turns[-1].send_at_seconds > turns[0].send_at_seconds
     assert turns[-1].input_length > turns[0].input_length
+    assert "Janet" in record["turns"][-1]["content"]
+    assert "original_question" in record
 
 
 def test_decimal_text_matches_integer_gold_and_records_error():
