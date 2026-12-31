@@ -94,6 +94,10 @@ DEFAULT_BRANCHES: tuple[str, ...] = (
 )
 
 DEFAULT_REPLAY_RELATIVE = Path("experiments/scripts/run_gsm8k_multiturn_replay.py")
+DEFAULT_BAILIAN_RELATIVE = Path("experiments/scripts/run_qwen_bailian_replay.py")
+DEFAULT_TEMPERATURE = 0.0
+# vLLM SamplingParams accepts temperatures in [0, 2]. Zero is greedy.
+MAX_TEMPERATURE = 2.0
 DEFAULT_RESULT_DIR_RELATIVE = Path("experiments/results/gsm8k_multiturn")
 
 DEFAULT_TOTAL_KV_BUDGET_BYTES = 3758096384
@@ -706,6 +710,138 @@ def child_environment(repo: Path) -> dict[str, str]:
     return env
 
 
+def requested_temperature(args: argparse.Namespace) -> float:
+    return float(getattr(args, "temperature", DEFAULT_TEMPERATURE) or 0.0)
+
+
+def replay_script_supports_temperature(repo: Path) -> bool:
+    replay = repo / DEFAULT_REPLAY_RELATIVE
+    if not replay.is_file():
+        return False
+    return "--temperature" in replay.read_text(encoding="utf-8")
+
+
+def bailian_supports_temperature(repo: Path) -> bool:
+    bailian = repo / DEFAULT_BAILIAN_RELATIVE
+    if not bailian.is_file():
+        return False
+    return "temperature: float = 0.0" in bailian.read_text(encoding="utf-8")
+
+
+def _replace_once(text: str, old: str, new: str, label: str) -> str:
+    count = text.count(old)
+    if count != 1:
+        raise RuntimeError(
+            f"cannot enable temperature support in {label}: "
+            f"expected 1 match, found {count}"
+        )
+    return text.replace(old, new, 1)
+
+
+def enable_feature_temperature_support(repo: Path) -> None:
+    """Patch a feature-branch worktree so replay accepts --temperature.
+
+    Feature-branch replay and Bailian helpers still hardcode greedy decoding.
+    The patch only adds the same temperature plumbing that main already has.
+    """
+    replay_path = repo / DEFAULT_REPLAY_RELATIVE
+    bailian_path = repo / DEFAULT_BAILIAN_RELATIVE
+    if not replay_path.is_file():
+        raise RuntimeError(f"replay script is missing: {replay_path}")
+    if not bailian_path.is_file():
+        raise RuntimeError(f"Bailian replay helper is missing: {bailian_path}")
+
+    replay = replay_path.read_text(encoding="utf-8")
+    if "--temperature" not in replay:
+        replay = _replace_once(
+            replay,
+            '    parser.add_argument("--seed", type=int, default=0)\n'
+            "    parser.add_argument(\n"
+            '        "--max-tokens-per-turn",\n',
+            '    parser.add_argument("--seed", type=int, default=0)\n'
+            "    parser.add_argument(\n"
+            '        "--temperature",\n'
+            "        type=float,\n"
+            "        default=0.0,\n"
+            "        help=(\n"
+            '            "Sampling temperature for every scored user turn. "\n'
+            '            "0 is greedy decoding. Must be in [0, 2]."\n'
+            "        ),\n"
+            "    )\n"
+            "    parser.add_argument(\n"
+            '        "--max-tokens-per-turn",\n',
+            str(replay_path),
+        )
+        replay = _replace_once(
+            replay,
+            "    if args.max_sessions < 0:\n"
+            '        parser.error("--max-sessions must be non-negative")\n',
+            "    if args.max_sessions < 0:\n"
+            '        parser.error("--max-sessions must be non-negative")\n'
+            "    if args.temperature < 0.0 or args.temperature > 2.0:\n"
+            '        parser.error("--temperature must be in [0, 2]")\n',
+            str(replay_path),
+        )
+        replay = _replace_once(
+            replay,
+            "                    continuation_gate=continuation_gate,\n"
+            "                )\n",
+            "                    continuation_gate=continuation_gate,\n"
+            "                    temperature=args.temperature,\n"
+            "                )\n",
+            str(replay_path),
+        )
+        replay = _replace_once(
+            replay,
+            '        "seed": args.seed,\n'
+            '        "dataset": trace_metadata,\n',
+            '        "seed": args.seed,\n'
+            '        "temperature": args.temperature,\n'
+            '        "dataset": trace_metadata,\n',
+            str(replay_path),
+        )
+        replay_path.write_text(replay, encoding="utf-8")
+        LOGGER.info("enabled --temperature on %s", replay_path)
+
+    bailian = bailian_path.read_text(encoding="utf-8")
+    if "temperature: float = 0.0" not in bailian:
+        bailian = _replace_once(
+            bailian,
+            "    continuation_gate: asyncio.Lock | None = None,\n"
+            ") -> tuple[SessionResult, list[float]]:\n",
+            "    continuation_gate: asyncio.Lock | None = None,\n"
+            "    temperature: float = 0.0,\n"
+            ") -> tuple[SessionResult, list[float]]:\n",
+            str(bailian_path),
+        )
+        bailian = _replace_once(
+            bailian,
+            "    common = {\n"
+            '        "temperature": 0.0,\n'
+            '        "seed": seed,\n',
+            "    common = {\n"
+            '        "temperature": float(temperature),\n'
+            '        "seed": seed,\n',
+            str(bailian_path),
+        )
+        bailian_path.write_text(bailian, encoding="utf-8")
+        LOGGER.info("enabled run_session temperature on %s", bailian_path)
+
+
+def maybe_enable_feature_temperature(
+    args: argparse.Namespace,
+    repo: Path,
+    branch: str,
+) -> None:
+    if requested_temperature(args) == 0.0:
+        return
+    if replay_script_supports_temperature(repo) and bailian_supports_temperature(repo):
+        return
+    if branch == "main" and replay_script_supports_temperature(repo):
+        return
+    enable_feature_temperature_support(repo)
+
+
 def replay_command(
     args: argparse.Namespace,
     repo: Path,
@@ -754,6 +890,9 @@ def replay_command(
             ]
             if getattr(args, "cold_debug", False):
                 command[4:4] = ["--cold-debug"]
+    temperature = requested_temperature(args)
+    if temperature != 0.0:
+        command.extend(["--temperature", f"{temperature:g}"])
     return command
 
 
@@ -775,6 +914,7 @@ def validate_result_payload(
     max_sessions: int,
     mode: ModeSpec,
     model: str = DEFAULT_MODEL,
+    temperature: float | None = None,
 ) -> str | None:
     """Return an error string unless the payload is a finished replay."""
     missing = [key for key in REQUIRED_RESULT_KEYS if key not in payload]
@@ -829,6 +969,19 @@ def validate_result_payload(
         return "validation is not an object"
     if validation.get("passed") is not True:
         return "validation did not pass"
+    if temperature is not None:
+        recorded = payload.get("temperature")
+        if recorded is None:
+            recorded_value = 0.0
+        else:
+            try:
+                recorded_value = float(recorded)
+            except (TypeError, ValueError):
+                return f"temperature is {recorded!r}"
+        if abs(recorded_value - float(temperature)) >= 1e-9:
+            return (
+                f"temperature is {recorded_value:g}, expected {float(temperature):g}"
+            )
     return None
 
 
@@ -838,12 +991,17 @@ def inspect_finished_result(
     max_sessions: int,
     mode: ModeSpec,
     model: str = DEFAULT_MODEL,
+    temperature: float | None = None,
 ) -> tuple[bool, str | None, dict[str, Any] | None]:
     payload, error = load_result_payload(path)
     if payload is None:
         return False, error, None
     problem = validate_result_payload(
-        payload, max_sessions=max_sessions, mode=mode, model=model
+        payload,
+        max_sessions=max_sessions,
+        mode=mode,
+        model=model,
+        temperature=temperature,
     )
     if problem is not None:
         return False, problem, payload
@@ -994,12 +1152,17 @@ def run_needs_work(
     max_sessions: int,
     mode: ModeSpec,
     model: str = DEFAULT_MODEL,
+    temperature: float | None = None,
 ) -> bool:
     if force:
         return True
     if skip_existing:
         finished, _, _ = inspect_finished_result(
-            result_path, max_sessions=max_sessions, mode=mode, model=model
+            result_path,
+            max_sessions=max_sessions,
+            mode=mode,
+            model=model,
+            temperature=temperature,
         )
         if finished:
             # A complete matching JSON is enough, even if the state file
@@ -1038,7 +1201,11 @@ def recover_interrupted_runs(
             path = result_json_path(result_dir, branch, mode)
             record = state.record_for(branch, mode, path)
             finished, problem, payload = inspect_finished_result(
-                path, max_sessions=args.max_sessions, mode=mode, model=args.model
+                path,
+                max_sessions=args.max_sessions,
+                mode=mode,
+                model=args.model,
+                temperature=requested_temperature(args),
             )
             if args.skip_existing and finished and payload is not None:
                 if record.status != STATUS_DONE:
@@ -1393,6 +1560,17 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--temperature",
+        type=float,
+        default=DEFAULT_TEMPERATURE,
+        help=(
+            "Sampling temperature passed to the GSM8K replay. "
+            "0 is greedy decoding and keeps the current campaign default. "
+            f"Must be in [0, {MAX_TEMPERATURE:g}]. "
+            f"Default: {DEFAULT_TEMPERATURE:g}."
+        ),
+    )
+    parser.add_argument(
         "--force-rerun",
         action="append",
         default=[],
@@ -1507,6 +1685,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--cold-pool-blocks must be non-negative")
     if args.cold_debug and args.cold_pool_blocks <= 0:
         parser.error("--cold-debug requires positive --cold-pool-blocks")
+    if (
+        not math.isfinite(args.temperature)
+        or args.temperature < 0.0
+        or args.temperature > MAX_TEMPERATURE
+    ):
+        parser.error(f"--temperature must be in [0, {MAX_TEMPERATURE:g}]")
     if args.use_current_checkout and args.max_parallel_jobs > 1:
         parser.error("--use-current-checkout requires --max-parallel-jobs 1")
     seen_branches: set[str] = set()
@@ -1571,6 +1755,7 @@ def plan_runs(
                 max_sessions=args.max_sessions,
                 mode=mode,
                 model=args.model,
+                temperature=requested_temperature(args),
             )
             planned.append(PlannedRun(branch, mode, path, needs))
     return planned
@@ -1603,6 +1788,12 @@ def log_plan(args: argparse.Namespace, repo: Path, planned: Sequence[PlannedRun]
                 else:
                     LOGGER.info("dry-run git fetch origin && git checkout %s", item.branch)
                 last_branch = item.branch
+            if requested_temperature(args) != 0.0 and item.branch != "main":
+                LOGGER.info(
+                    "dry-run enable --temperature %s on %s",
+                    f"{requested_temperature(args):g}",
+                    item.branch,
+                )
             LOGGER.info(
                 "dry-run %s",
                 format_command(replay_command(args, repo, item.mode, item.path)),
@@ -1798,6 +1989,9 @@ def worker_cli_args(
         command.append("--cold-debug")
     if getattr(args, "use_current_checkout", False):
         command.append("--use-current-checkout")
+    temperature = requested_temperature(args)
+    if temperature != 0.0:
+        command.extend(["--temperature", f"{temperature:g}"])
     return command
 
 
@@ -1888,6 +2082,7 @@ def run_parallel_coordinator(
                     max_sessions=args.max_sessions,
                     mode=slot.item.mode,
                     model=args.model,
+                    temperature=requested_temperature(args),
                 )
                 if returncode != 0 or not finished:
                     exit_code = 1
@@ -2238,6 +2433,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     max_sessions=args.max_sessions,
                     mode=item.mode,
                     model=args.model,
+                    temperature=requested_temperature(args),
                 )
                 if finished and payload is not None:
                     mark_done_from_existing(record, item.path, payload)
@@ -2291,6 +2487,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                     else:
                         checkout_branch(repo, item.branch)
                     checked_out = item.branch
+                maybe_enable_feature_temperature(args, repo, item.branch)
                 replay_script = Path(args.replay_script)
                 if not replay_script.is_absolute():
                     replay_script = repo / replay_script
@@ -2325,6 +2522,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 max_sessions=args.max_sessions,
                 mode=item.mode,
                 model=args.model,
+                temperature=requested_temperature(args),
             )
 
             if _SHUTDOWN_REQUESTED:

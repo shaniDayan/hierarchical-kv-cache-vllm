@@ -13,6 +13,7 @@ from experiments.scripts.run_multiturn_branch_sweep import (
     default_result_dir_for_model,
     default_slurm_account,
     copy_missing_vllm_files,
+    enable_feature_temperature_support,
     infer_source_repo,
     link_runtime_inputs,
     parse_args,
@@ -275,3 +276,89 @@ def test_worktree_copies_gitignored_tokenize_module(tmp_path):
     copied = dest_dir / "tokenize.py"
     assert copied.is_file()
     assert copied.read_text(encoding="utf-8") == "TOKENIZE = True\n"
+
+
+def test_default_replay_command_omits_temperature(tmp_path):
+    args = parse_args(["--max-parallel-jobs", "1", "--no-srun"])
+    command = replay_command(
+        args,
+        tmp_path,
+        MODE_BY_NAME["all-hot"],
+        tmp_path / "main_all_hot.json",
+    )
+    assert args.temperature == 0.0
+    assert "--temperature" not in command
+
+
+def test_replay_and_campaign_forward_nonzero_temperature(tmp_path):
+    args = parse_args(
+        [
+            "--max-parallel-jobs",
+            "1",
+            "--no-srun",
+            "--temperature",
+            "0.7",
+        ]
+    )
+    command = replay_command(
+        args,
+        tmp_path,
+        MODE_BY_NAME["mixed-int8"],
+        tmp_path / "main_mixed_int8.json",
+    )
+    assert command[command.index("--temperature") + 1] == "0.7"
+
+    campaign_args = parse_campaign_args(["--temperature", "0.7", "--dry-run"])
+    campaign = default_campaigns(tmp_path, ["main"], campaign_args.model)["finish-1024"]
+    sweep = sweep_command(campaign_args, tmp_path, campaign)
+    assert sweep[sweep.index("--temperature") + 1] == "0.7"
+
+
+def test_feature_temperature_patch_enables_replay_plumbing(tmp_path):
+    replay = tmp_path / "experiments/scripts/run_gsm8k_multiturn_replay.py"
+    bailian = tmp_path / "experiments/scripts/run_qwen_bailian_replay.py"
+    replay.parent.mkdir(parents=True)
+    replay.write_text(
+        "\n".join(
+            [
+                "def parse_args():",
+                '    parser.add_argument("--seed", type=int, default=0)',
+                "    parser.add_argument(",
+                '        "--max-tokens-per-turn",',
+                "        type=int,",
+                "    )",
+                "    if args.max_sessions < 0:",
+                '        parser.error("--max-sessions must be non-negative")',
+                "                run_session(",
+                "                    continuation_gate=continuation_gate,",
+                "                )",
+                '        "seed": args.seed,',
+                '        "dataset": trace_metadata,',
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    bailian.write_text(
+        "\n".join(
+            [
+                "async def run_session(",
+                "    continuation_gate: asyncio.Lock | None = None,",
+                ") -> tuple[SessionResult, list[float]]:",
+                "    common = {",
+                '        "temperature": 0.0,',
+                '        "seed": seed,',
+                "    }",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    enable_feature_temperature_support(tmp_path)
+    replay_text = replay.read_text(encoding="utf-8")
+    bailian_text = bailian.read_text(encoding="utf-8")
+    assert '"--temperature"' in replay_text
+    assert "temperature=args.temperature" in replay_text
+    assert '"temperature": args.temperature' in replay_text
+    assert "temperature: float = 0.0" in bailian_text
+    assert '"temperature": float(temperature)' in bailian_text

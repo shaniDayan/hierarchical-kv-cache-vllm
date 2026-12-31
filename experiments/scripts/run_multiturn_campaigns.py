@@ -273,6 +273,9 @@ def sweep_command(
         command.append("--dry-run")
     if args.no_srun:
         command.append("--no-srun")
+    temperature = float(getattr(args, "temperature", 0.0) or 0.0)
+    if temperature != 0.0:
+        command.extend(["--temperature", f"{temperature:g}"])
     return command
 
 
@@ -312,6 +315,16 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help=(
             "Model passed to every campaign sweep. Default: %(default)s. "
             "Qwen/Qwen3-1.7B uses the same KV budget and WARM settings."
+        ),
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=0.0,
+        help=(
+            "Sampling temperature passed to every campaign sweep. "
+            "0 is greedy decoding and keeps the current campaign default. "
+            "Must be in [0, 2]. Default: 0."
         ),
     )
     parser.add_argument(
@@ -407,6 +420,8 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         parser.error("--max-parallel-jobs must be positive")
     if args.model not in SUPPORTED_SWEEP_MODELS:
         parser.error("--model must be one of: " + ", ".join(SUPPORTED_SWEEP_MODELS))
+    if not 0.0 <= args.temperature <= 2.0:
+        parser.error("--temperature must be in [0, 2]")
     seen: set[str] = set()
     ordered: list[str] = []
     for name in args.campaigns:
