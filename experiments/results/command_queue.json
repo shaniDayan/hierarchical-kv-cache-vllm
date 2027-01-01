@@ -70,6 +70,7 @@
     },
     {
       "id": "overnight-06b-temp07-repeat",
+      "outcome": "campaign launched",
       "params": {
         "allow_parallel": false,
         "branches": [
@@ -91,7 +92,8 @@
         ]
       },
       "requested_at": "2026-12-31T18:04:00+00:00",
-      "status": "pending",
+      "started_at": "2027-01-01T15:21:51+00:00",
+      "status": "running",
       "template": "run_sweep"
     },
     {
