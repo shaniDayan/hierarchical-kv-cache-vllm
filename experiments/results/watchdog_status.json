@@ -1354,8 +1354,8 @@
     "ahead": 0,
     "behind": 0,
     "branch": "main",
-    "head": "cce429cc6eb39ce656ccc482fd074cb73fda7942",
-    "origin_main": "cce429cc6eb39ce656ccc482fd074cb73fda7942",
+    "head": "428124a63c71df20c6b8f7ea2635ae3e6f6b9c44",
+    "origin_main": "428124a63c71df20c6b8f7ea2635ae3e6f6b9c44",
     "push_blocked": false,
     "push_blocked_reason": ""
   },
@@ -1364,63 +1364,44 @@
     "hostname": "lambda",
     "interval_seconds": 1200,
     "last_cycle_ok": true,
-    "last_cycle_timestamp": "2027-01-01T13:40:52+00:00",
+    "last_cycle_timestamp": "2027-01-01T14:01:04+00:00",
     "last_error": null,
     "pid": 865177,
-    "timestamp": "2027-01-01T13:40:52+00:00"
+    "timestamp": "2027-01-01T14:01:04+00:00"
   },
   "hostname": "lambda",
-  "identified_restarts": [],
+  "identified_restarts": [
+    {
+      "campaign_command": "conda activate vllm024 && cd /home/shani.dayan/kv_cache_project && PYTHONPATH=$PWD python experiments/scripts/run_promptfix_and_cold_campaign.py --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --max-parallel-jobs 3 --push-results --with-temperature --with-branches",
+      "job_name": "q-Qwen3-1.7B-all-hot-t0p5-w1024",
+      "result_json": ""
+    },
+    {
+      "campaign_command": "conda activate vllm024 && cd /home/shani.dayan/kv_cache_project && PYTHONPATH=$PWD python experiments/scripts/run_promptfix_and_cold_campaign.py --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --max-parallel-jobs 3 --push-results --with-temperature --with-branches",
+      "job_name": "q-Qwen3-1.7B-mixed-int8-t0p5-w1024",
+      "result_json": ""
+    },
+    {
+      "campaign_command": "conda activate vllm024 && cd /home/shani.dayan/kv_cache_project && PYTHONPATH=$PWD python experiments/scripts/run_promptfix_and_cold_campaign.py --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --max-parallel-jobs 3 --push-results --with-temperature --with-branches",
+      "job_name": "q-Qwen3-1.7B-all-hot-t0p3-w1024",
+      "result_json": ""
+    },
+    {
+      "campaign_command": "conda activate vllm024 && cd /home/shani.dayan/kv_cache_project && PYTHONPATH=$PWD python experiments/scripts/run_promptfix_and_cold_campaign.py --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --max-parallel-jobs 3 --push-results --with-temperature --with-branches",
+      "job_name": "q-Qwen3-1.7B-mixed-int8-t0p3-w1024",
+      "result_json": ""
+    },
+    {
+      "campaign_command": "conda activate vllm024 && cd /home/shani.dayan/kv_cache_project && PYTHONPATH=$PWD python experiments/scripts/run_promptfix_and_cold_campaign.py --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --max-parallel-jobs 3 --push-results --with-temperature --with-branches",
+      "job_name": "q-Qwen3-1.7B-all-hot-t1p0-w1024",
+      "result_json": ""
+    }
+  ],
   "jobs": [
     {
-      "elapsed": "0:00",
+      "elapsed": "5:16",
       "job_id": "379267",
       "name": "q-Qwen3-1.7B-mixed-int8-t1p0-w1024",
-      "node": "",
-      "partition": "all",
-      "reason": "(QOSMaxJobsPerUserLimit)",
-      "state": "PENDING"
-    },
-    {
-      "elapsed": "0:00",
-      "job_id": "379266",
-      "name": "q-Qwen3-1.7B-all-hot-t0p5-w1024",
-      "node": "",
-      "partition": "all",
-      "reason": "(QOSMaxJobsPerUserLimit)",
-      "state": "PENDING"
-    },
-    {
-      "elapsed": "0:00",
-      "job_id": "379265",
-      "name": "q-Qwen3-1.7B-mixed-int8-t0p5-w1024",
-      "node": "",
-      "partition": "all",
-      "reason": "(QOSMaxJobsPerUserLimit)",
-      "state": "PENDING"
-    },
-    {
-      "elapsed": "1:00:34",
-      "job_id": "379262",
-      "name": "q-Qwen3-1.7B-all-hot-t0p3-w1024",
-      "node": "lambda1",
-      "partition": "all",
-      "reason": "lambda1",
-      "state": "RUNNING"
-    },
-    {
-      "elapsed": "1:00:34",
-      "job_id": "379263",
-      "name": "q-Qwen3-1.7B-mixed-int8-t0p3-w1024",
-      "node": "lambda1",
-      "partition": "all",
-      "reason": "lambda1",
-      "state": "RUNNING"
-    },
-    {
-      "elapsed": "1:00:34",
-      "job_id": "379264",
-      "name": "q-Qwen3-1.7B-all-hot-t1p0-w1024",
       "node": "lambda1",
       "partition": "all",
       "reason": "lambda1",
@@ -1430,156 +1411,187 @@
   "newest_files": {
     "logs": [
       {
-        "age_seconds": 13,
-        "mtime": "2027-01-01T13:40:38+00:00",
+        "age_seconds": 1,
+        "mtime": "2027-01-01T14:01:02+00:00",
         "path": "experiments/results/watchdog_campaign.nohup.log",
-        "size_bytes": 41781104
+        "size_bytes": 49074846
       },
       {
-        "age_seconds": 14,
-        "mtime": "2027-01-01T13:40:37+00:00",
-        "path": "experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_all_hot.log",
-        "size_bytes": 3147554
+        "age_seconds": 2,
+        "mtime": "2027-01-01T14:01:01+00:00",
+        "path": "experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_mixed_int8.log",
+        "size_bytes": 2359339
       },
       {
-        "age_seconds": 19,
-        "mtime": "2027-01-01T13:40:32+00:00",
-        "path": "experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_all_hot.log",
-        "size_bytes": 3112771
+        "age_seconds": 269,
+        "mtime": "2027-01-01T13:56:34+00:00",
+        "path": "experiments/results/queue_Qwen3-1.7B_temp0p5_warm1024_cold0/main_mixed_int8.log",
+        "size_bytes": 2957
       },
       {
-        "age_seconds": 19,
-        "mtime": "2027-01-01T13:40:32+00:00",
-        "path": "experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_mixed_int8.log",
-        "size_bytes": 6015341
+        "age_seconds": 269,
+        "mtime": "2027-01-01T13:56:34+00:00",
+        "path": "experiments/results/queue_Qwen3-1.7B_temp0p5_warm1024_cold0/main_all_hot.log",
+        "size_bytes": 2954
       },
       {
-        "age_seconds": 259,
-        "mtime": "2027-01-01T13:36:33+00:00",
+        "age_seconds": 280,
+        "mtime": "2027-01-01T13:56:23+00:00",
         "path": "experiments/results/watchdog.nohup.log",
-        "size_bytes": 4386
+        "size_bytes": 5117
       },
       {
-        "age_seconds": 3742,
+        "age_seconds": 320,
+        "mtime": "2027-01-01T13:55:43+00:00",
+        "path": "experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_all_hot.log",
+        "size_bytes": 3582792
+      },
+      {
+        "age_seconds": 320,
+        "mtime": "2027-01-01T13:55:43+00:00",
+        "path": "experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_mixed_int8.log",
+        "size_bytes": 6438053
+      },
+      {
+        "age_seconds": 320,
+        "mtime": "2027-01-01T13:55:43+00:00",
+        "path": "experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_all_hot.log",
+        "size_bytes": 3534912
+      },
+      {
+        "age_seconds": 4954,
         "mtime": "2027-01-01T12:38:29+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int8.log",
         "size_bytes": 5319799
       },
       {
-        "age_seconds": 3742,
+        "age_seconds": 4954,
         "mtime": "2027-01-01T12:38:29+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_all_hot.log",
         "size_bytes": 3214222
       },
       {
-        "age_seconds": 8155,
+        "age_seconds": 9367,
         "mtime": "2027-01-01T11:24:56+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.log",
         "size_bytes": 20133
       },
       {
-        "age_seconds": 8185,
+        "age_seconds": 9397,
         "mtime": "2027-01-01T11:24:26+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.log",
         "size_bytes": 20136
-      },
-      {
-        "age_seconds": 8210,
-        "mtime": "2027-01-01T11:24:01+00:00",
-        "path": "experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int8.log",
-        "size_bytes": 20136
-      },
-      {
-        "age_seconds": 8236,
-        "mtime": "2027-01-01T11:23:35+00:00",
-        "path": "experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_all_hot.log",
-        "size_bytes": 20133
-      },
-      {
-        "age_seconds": 71424,
-        "mtime": "2026-12-31T17:50:27+00:00",
-        "path": "experiments/results/gsm8k_multiturn_promptfix/combined_campaign.log",
-        "size_bytes": 58523
       }
     ],
     "state_files": [
       {
-        "age_seconds": 1212,
-        "mtime": "2027-01-01T13:20:39+00:00",
+        "age_seconds": 1213,
+        "mtime": "2027-01-01T13:40:51+00:00",
         "path": "experiments/results/watchdog_status.json",
-        "size_bytes": 101298
+        "size_bytes": 101308
       },
       {
-        "age_seconds": 89860,
+        "age_seconds": 91072,
         "mtime": "2026-12-31T12:43:11+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix_branches/campaigns_state.json",
         "size_bytes": 452
       },
       {
-        "age_seconds": 89862,
+        "age_seconds": 91074,
         "mtime": "2026-12-31T12:43:09+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix_branches/branch_sweep_state.json",
         "size_bytes": 4912
       },
       {
-        "age_seconds": 108215,
+        "age_seconds": 109427,
         "mtime": "2026-12-31T07:37:16+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix_branches/campaigns_state.json",
         "size_bytes": 436
       },
       {
-        "age_seconds": 108216,
+        "age_seconds": 109428,
         "mtime": "2026-12-31T07:37:15+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix_branches/branch_sweep_state.json",
         "size_bytes": 4720
       },
       {
-        "age_seconds": 144611,
+        "age_seconds": 145823,
         "mtime": "2026-12-30T21:30:40+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix/campaigns_state.json",
         "size_bytes": 1048
       },
       {
-        "age_seconds": 144613,
+        "age_seconds": 145825,
         "mtime": "2026-12-30T21:30:38+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm1536_promptfix/branch_sweep_state.json",
         "size_bytes": 914
       },
       {
-        "age_seconds": 149206,
+        "age_seconds": 150418,
         "mtime": "2026-12-30T20:14:05+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm512_promptfix/branch_sweep_state.json",
         "size_bytes": 912
       },
       {
-        "age_seconds": 153797,
+        "age_seconds": 155009,
         "mtime": "2026-12-30T18:57:34+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix/branch_sweep_state.json",
         "size_bytes": 1566
       },
       {
-        "age_seconds": 208718,
+        "age_seconds": 209930,
         "mtime": "2026-12-30T03:42:13+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix/campaigns_state.json",
         "size_bytes": 1096
       },
       {
-        "age_seconds": 208719,
+        "age_seconds": 209931,
         "mtime": "2026-12-30T03:42:12+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm1536_Qwen_Qwen3-1.7B_promptfix/branch_sweep_state.json",
         "size_bytes": 946
       },
       {
-        "age_seconds": 213317,
+        "age_seconds": 214528,
         "mtime": "2026-12-30T02:25:35+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm512_Qwen_Qwen3-1.7B_promptfix/branch_sweep_state.json",
         "size_bytes": 944
       }
     ]
   },
-  "problems": [],
+  "problems": [
+    {
+      "job_id": "379266",
+      "job_name": "q-Qwen3-1.7B-all-hot-t0p5-w1024",
+      "kind": "job_disappeared_without_complete_result",
+      "result_json": ""
+    },
+    {
+      "job_id": "379265",
+      "job_name": "q-Qwen3-1.7B-mixed-int8-t0p5-w1024",
+      "kind": "job_disappeared_without_complete_result",
+      "result_json": ""
+    },
+    {
+      "job_id": "379262",
+      "job_name": "q-Qwen3-1.7B-all-hot-t0p3-w1024",
+      "kind": "job_disappeared_without_complete_result",
+      "result_json": ""
+    },
+    {
+      "job_id": "379263",
+      "job_name": "q-Qwen3-1.7B-mixed-int8-t0p3-w1024",
+      "kind": "job_disappeared_without_complete_result",
+      "result_json": ""
+    },
+    {
+      "job_id": "379264",
+      "job_name": "q-Qwen3-1.7B-all-hot-t1p0-w1024",
+      "kind": "job_disappeared_without_complete_result",
+      "result_json": ""
+    }
+  ],
   "restarts_attempted": [],
   "squeue_ok": true,
-  "timestamp": "2027-01-01T13:40:52+00:00",
+  "timestamp": "2027-01-01T14:01:04+00:00",
   "user": "shani.dayan"
 }
