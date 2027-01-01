@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import math
 import os
 import re
 import shlex
@@ -38,6 +39,7 @@ DEFAULT_STALE_LOG_SECONDS = 2 * 60 * 60
 DEFAULT_ERROR_REPEAT = 3
 MAX_PUSH_ATTEMPTS = 3
 MAX_REBASE_CONFLICT_STEPS = 20
+MAX_COMMIT_FILE_BYTES = 90 * 1024 * 1024
 STATUS_RELATIVE = Path("experiments/results/watchdog_status.json")
 QUEUE_RELATIVE = Path("experiments/results/command_queue.json")
 HEARTBEAT_RELATIVE = Path("experiments/results/watchdog_heartbeat.json")
@@ -283,6 +285,198 @@ def result_is_complete(path: Path) -> bool:
         and not termination.get("timed_out")
         and validation.get("passed") is True
     )
+
+
+def _is_finite_number(value: Any) -> bool:
+    return (
+        isinstance(value, (int, float))
+        and not isinstance(value, bool)
+        and math.isfinite(float(value))
+    )
+
+
+def _is_blocked_commit_path(path: Path) -> bool:
+    name = path.name
+    if name.endswith(".log") or ".log." in name:
+        return True
+    try:
+        if path.is_file() and path.stat().st_size >= MAX_COMMIT_FILE_BYTES:
+            return True
+    except OSError:
+        return True
+    return False
+
+
+def is_publishable_result_json(path: Path) -> bool:
+    """Return True only for complete, valid result JSON files safe to commit."""
+    if not path.is_file() or path.suffix != ".json":
+        return False
+    if _is_blocked_commit_path(path):
+        return False
+    name = path.name
+    if (
+        name.endswith("_state.json")
+        or name in {STATUS_RELATIVE.name, QUEUE_RELATIVE.name, HEARTBEAT_RELATIVE.name}
+    ):
+        return False
+    payload = load_json(path)
+    if payload is None:
+        return False
+    termination = payload.get("termination")
+    validation = payload.get("validation")
+    if not isinstance(termination, dict) or not isinstance(validation, dict):
+        return False
+    selected = payload.get("selected_sessions")
+    completed = payload.get("completed_sessions")
+    if not (
+        isinstance(selected, int)
+        and not isinstance(selected, bool)
+        and selected > 0
+        and completed == selected
+        and termination.get("status") == "completed"
+        and not termination.get("timed_out")
+        and validation.get("passed") is True
+    ):
+        return False
+    accuracy_exact = payload.get("accuracy_exact_match")
+    accuracy_block = payload.get("accuracy")
+    if _is_finite_number(accuracy_exact):
+        return True
+    if isinstance(accuracy_block, dict) and _is_finite_number(
+        accuracy_block.get("accuracy_exact_match")
+    ):
+        return True
+    return False
+
+
+def queue_result_directories(
+    repo: Path,
+    *,
+    queue: dict[str, Any] | None = None,
+    status: dict[str, Any] | None = None,
+) -> list[Path]:
+    """Return existing result directories written by the command queue."""
+    dirs: list[Path] = []
+    seen: set[Path] = set()
+
+    def _add(candidate: Path) -> None:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return
+        if resolved not in seen and resolved.is_dir():
+            seen.add(resolved)
+            dirs.append(resolved)
+
+    results_root = repo / "experiments" / "results"
+    if results_root.is_dir():
+        try:
+            for entry in sorted(results_root.iterdir()):
+                if entry.is_dir() and entry.name.startswith("queue_"):
+                    _add(entry)
+        except OSError:
+            pass
+
+    if isinstance(status, dict):
+        for decision in status.get("command_decisions") or []:
+            if not isinstance(decision, dict):
+                continue
+            for raw in decision.get("result_dirs") or []:
+                if isinstance(raw, str) and raw:
+                    path = Path(raw)
+                    _add(path if path.is_absolute() else (repo / path))
+
+    if isinstance(queue, dict):
+        for command in queue.get("commands") or []:
+            if not isinstance(command, dict):
+                continue
+            params = command.get("params")
+            if not isinstance(params, dict):
+                continue
+            explicit_dir = params.get("result_dir")
+            if isinstance(explicit_dir, str) and explicit_dir:
+                path = Path(explicit_dir)
+                _add(path if path.is_absolute() else (repo / path))
+            if command.get("template") != "run_sweep":
+                continue
+            validated, _err = normalize_sweep_params(params)
+            if validated is None:
+                continue
+            for temperature in validated["temperatures"]:
+                for warm in validated["warm_pool_blocks"]:
+                    _add(
+                        sweep_result_dir(
+                            repo,
+                            model=validated["model"],
+                            temperature=temperature,
+                            warm_pool_blocks=warm,
+                            cold_pool_blocks=validated["cold_pool_blocks"],
+                        )
+                    )
+    return dirs
+
+
+def find_uncommitted_finished_results(
+    repo: Path,
+    *,
+    queue: dict[str, Any] | None = None,
+    status: dict[str, Any] | None = None,
+) -> list[Path]:
+    """Return completed, valid queue result JSON files not yet cleanly committed."""
+    candidates: list[Path] = []
+    seen: set[Path] = set()
+    for directory in queue_result_directories(repo, queue=queue, status=status):
+        for dirpath, dirnames, filenames in os.walk(directory):
+            dirnames[:] = sorted(name for name in dirnames if name not in SKIP_DIR_NAMES)
+            for filename in sorted(filenames):
+                if not filename.endswith(".json"):
+                    continue
+                path = (Path(dirpath) / filename).resolve()
+                if path in seen:
+                    continue
+                if is_publishable_result_json(path):
+                    seen.add(path)
+                    candidates.append(path)
+    if not candidates:
+        return []
+
+    repo_resolved = repo.resolve()
+    rel_to_path: dict[str, Path] = {}
+    for path in candidates:
+        try:
+            rel = str(path.relative_to(repo_resolved))
+        except ValueError:
+            continue
+        rel_to_path[rel] = path
+    if not rel_to_path:
+        return []
+
+    res = run_command(
+        [
+            GIT_BIN,
+            "status",
+            "--porcelain",
+            "-z",
+            "--untracked-files=all",
+            "--",
+            *sorted(rel_to_path),
+        ],
+        cwd=repo,
+        check=False,
+    )
+    if res.returncode != 0:
+        detail = (res.stderr or res.stdout).strip()
+        raise RuntimeError(f"git status for finished results failed: {detail}")
+
+    uncommitted: list[Path] = []
+    for entry in res.stdout.split("\0"):
+        if len(entry) < 4:
+            continue
+        rel = entry[3:]
+        path = rel_to_path.get(rel)
+        if path is not None and not _is_blocked_commit_path(path):
+            uncommitted.append(path)
+    return sorted(uncommitted)
 
 
 def parse_campaign_jobs(repo: Path) -> dict[str, dict[str, str]]:
@@ -1614,10 +1808,14 @@ def publish_status(
 ) -> None:
     relatives: list[Path] = []
     for path in (status_path, *(extra_paths or [])):
-        if path is not None and path.is_file():
-            rel = path.resolve().relative_to(repo.resolve())
-            if rel not in relatives:
-                relatives.append(rel)
+        if path is None or not path.is_file():
+            continue
+        if _is_blocked_commit_path(path):
+            LOGGER.warning("skipping blocked file (log or >= 90 MiB): %s", path)
+            continue
+        rel = path.resolve().relative_to(repo.resolve())
+        if rel not in relatives:
+            relatives.append(rel)
     if not relatives:
         LOGGER.info("no watchdog files exist to publish")
         return
@@ -1830,19 +2028,48 @@ def run_once(
     if args.dry_run or args.dry_run_commands or not args.push:
         return status
 
+    finished_results: list[Path] = []
+    try:
+        finished_results = find_uncommitted_finished_results(
+            repo,
+            queue=load_queue(queue_path),
+            status=status,
+        )
+    except Exception as exc:
+        LOGGER.exception("failed to scan finished queue results")
+        add_problem(status, {"kind": "result_scan_error", "error": str(exc)})
+        status["last_error"] = str(exc)
+        try:
+            write_status(status_path, status)
+        except Exception:
+            LOGGER.exception("failed to record result_scan_error in %s", status_path)
+
     status_changed = not previous or status_fingerprint(previous) != status_fingerprint(status)
     ahead = int((status.get("git") or {}).get("ahead") or 0)
-    if not status_changed and not force_heartbeat_push and ahead <= 0:
+    if not status_changed and not force_heartbeat_push and ahead <= 0 and not finished_results:
         LOGGER.info("status unchanged; skip commit and push")
         return status
+
+    commit_message = (
+        f"Update watchdog status and push {len(finished_results)} finished result(s)."
+        if finished_results
+        else "Update watchdog status snapshot."
+    )
+    if finished_results:
+        LOGGER.info(
+            "found %s uncommitted finished result(s) to push: %s",
+            len(finished_results),
+            ", ".join(safe_relative(p, repo) for p in finished_results),
+        )
 
     try:
         publish_status(
             repo,
             status_path,
-            extra_paths=[queue_path, heartbeat_path],
+            extra_paths=[queue_path, heartbeat_path, *finished_results],
             queue_path=queue_path,
             heartbeat_path=heartbeat_path,
+            commit_message=commit_message,
         )
     except Exception as exc:
         LOGGER.exception("failed to publish watchdog status")
@@ -1891,14 +2118,36 @@ def run_heartbeat(
     if args.dry_run or args.dry_run_commands or not args.push:
         return heartbeat
 
+    finished_results: list[Path] = []
+    try:
+        finished_results = find_uncommitted_finished_results(
+            repo,
+            queue=load_queue(queue_path),
+            status=load_previous_status(status_path),
+        )
+    except Exception:
+        LOGGER.exception("failed to scan finished queue results during heartbeat")
+
+    commit_message = (
+        f"Update watchdog heartbeat and push {len(finished_results)} finished result(s)."
+        if finished_results
+        else "Update watchdog heartbeat and status."
+    )
+    if finished_results:
+        LOGGER.info(
+            "heartbeat found %s uncommitted finished result(s) to push: %s",
+            len(finished_results),
+            ", ".join(safe_relative(p, repo) for p in finished_results),
+        )
+
     try:
         publish_status(
             repo,
             status_path,
-            extra_paths=[queue_path, heartbeat_path],
+            extra_paths=[queue_path, heartbeat_path, *finished_results],
             queue_path=queue_path,
             heartbeat_path=heartbeat_path,
-            commit_message="Update watchdog heartbeat and status.",
+            commit_message=commit_message,
         )
     except Exception as exc:
         LOGGER.exception("failed to publish watchdog heartbeat")

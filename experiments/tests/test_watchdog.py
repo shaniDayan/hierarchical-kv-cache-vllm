@@ -578,3 +578,100 @@ def test_run_once_survives_command_execution_and_malformed_queue_errors(tmp_path
     assert "command_execution_error" in {p["kind"] for p in status2["problems"]}
     queue_after = json.loads((local / QUEUE_RELATIVE).read_text(encoding="utf-8"))
     assert queue_after["commands"][0]["status"] == "failed"
+
+
+def test_finished_result_json_pushed_between_cycles_and_partial_skipped(tmp_path: Path, monkeypatch):
+    _origin, local, remote_actor = _init_watchdog_repos(tmp_path)
+    monkeypatch.setattr(watchdog_mod, "parse_squeue", lambda repo, user: [])
+
+    args = parse_args(["--once", "--push", "--pull"])
+
+    # Cycle 1: baseline status push with no result files yet.
+    run_once(args, local)
+
+    # Between cycles, a finished result JSON plus partial/incomplete/log files appear.
+    result_dir = local / "experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0"
+    result_dir.mkdir(parents=True, exist_ok=True)
+
+    finished_path = result_dir / "main_all_hot.json"
+    finished_payload = {
+        "selected_sessions": 200,
+        "completed_sessions": 200,
+        "accuracy_exact_match": 0.45,
+        "accuracy": {"accuracy_exact_match": 0.45, "exact_matches": 90, "scored_sessions": 200},
+        "termination": {"status": "completed", "timed_out": False},
+        "validation": {"passed": True, "errors": []},
+    }
+    finished_path.write_text(json.dumps(finished_payload, indent=2) + "\n", encoding="utf-8")
+
+    partial_invalid = result_dir / "main_mixed_int8.json"
+    partial_invalid.write_text('{"selected_sessions": 200, "completed_sessions": 1', encoding="utf-8")
+
+    missing_accuracy = result_dir / "main_mixed_int4.json"
+    missing_accuracy.write_text(
+        json.dumps(
+            {
+                "selected_sessions": 200,
+                "completed_sessions": 200,
+                "termination": {"status": "completed", "timed_out": False},
+                "validation": {"passed": True},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    log_file = result_dir / "main_all_hot.log"
+    log_file.write_text("verbose training log\n", encoding="utf-8")
+
+    state_file = result_dir / "sweep_state.json"
+    state_file.write_text(json.dumps(finished_payload), encoding="utf-8")
+
+    # Cycle 2: must commit and push only the finished result JSON (even without force_heartbeat_push).
+    run_once(args, local, force_heartbeat_push=False)
+
+    _git(remote_actor, "pull", "--rebase", "origin", "main")
+    remote_dir = remote_actor / "experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0"
+    assert (remote_dir / "main_all_hot.json").is_file()
+    pushed_data = json.loads((remote_dir / "main_all_hot.json").read_text(encoding="utf-8"))
+    assert pushed_data["accuracy_exact_match"] == 0.45
+    assert not (remote_dir / "main_mixed_int8.json").exists()
+    assert not (remote_dir / "main_mixed_int4.json").exists()
+    assert not (remote_dir / "main_all_hot.log").exists()
+    assert not (remote_dir / "sweep_state.json").exists()
+
+
+def test_oversized_result_skipped_and_scan_error_survives(tmp_path: Path, monkeypatch):
+    _origin, local, remote_actor = _init_watchdog_repos(tmp_path)
+    monkeypatch.setattr(watchdog_mod, "parse_squeue", lambda repo, user: [])
+
+    result_dir = local / "experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0"
+    result_dir.mkdir(parents=True, exist_ok=True)
+    big_result = result_dir / "main_all_hot.json"
+    big_result.write_text(
+        json.dumps(
+            {
+                "selected_sessions": 200,
+                "completed_sessions": 200,
+                "accuracy_exact_match": 0.775,
+                "termination": {"status": "completed", "timed_out": False},
+                "validation": {"passed": True},
+            }
+        )
+        + (" " * 512),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(watchdog_mod, "MAX_COMMIT_FILE_BYTES", 256)
+    assert watchdog_mod.is_publishable_result_json(big_result) is False
+
+    # A failure during result scanning must not kill the cycle or block status push.
+    def failing_scan(*a, **kw):
+        raise RuntimeError("disk hiccup")
+
+    monkeypatch.setattr(watchdog_mod, "find_uncommitted_finished_results", failing_scan)
+    args = parse_args(["--once", "--push", "--pull"])
+    status = run_once(args, local)
+    assert "result_scan_error" in {p["kind"] for p in status["problems"]}
+    _git(remote_actor, "pull", "--rebase", "origin", "main")
+    assert not (remote_actor / "experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_all_hot.json").exists()
+
