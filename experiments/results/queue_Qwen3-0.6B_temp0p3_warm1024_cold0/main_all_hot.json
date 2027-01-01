@@ -1,0 +1,5652 @@
+{
+  "schema_version": "gsm8k-multiturn-replay-1.0",
+  "kv_mode": "all-hot",
+  "model": "Qwen/Qwen3-0.6B",
+  "seed": 0,
+  "temperature": 0.3,
+  "dataset": {
+    "name": "gsm8k_multiturn_test.jsonl",
+    "sha256": "ad1963424e067f3d17b313ebc616d906ba15c5e0aae0b933245fad759da61b90"
+  },
+  "time_scale": 1.0,
+  "min_session_start_gap": 0.0,
+  "max_tokens_per_turn": 512,
+  "selected_sessions": 200,
+  "completed_sessions": 200,
+  "evicted_sessions": 156,
+  "recomputed_sessions": 156,
+  "accuracy_exact_match": 0.365,
+  "accuracy": {
+    "n_selected": 200,
+    "n_completed_scored": 200,
+    "n_exact_match": 73,
+    "n_parse_failures": 8,
+    "accuracy_exact_match": 0.365,
+    "mean_absolute_error": 1279.7733333333333,
+    "median_absolute_error": 8.455,
+    "fraction_within_1": 0.4114583333333333,
+    "fraction_within_0.1": 0.3802083333333333,
+    "gold_field": "answer"
+  },
+  "selected_requests": 897,
+  "max_concurrent_sessions": 164,
+  "concurrent_session_samples": [
+    {
+      "timestamp": 0.0,
+      "concurrent_count": 1
+    },
+    {
+      "timestamp": 5.015,
+      "concurrent_count": 19
+    },
+    {
+      "timestamp": 10.025,
+      "concurrent_count": 39
+    },
+    {
+      "timestamp": 15.05,
+      "concurrent_count": 52
+    },
+    {
+      "timestamp": 20.085,
+      "concurrent_count": 64
+    },
+    {
+      "timestamp": 25.118,
+      "concurrent_count": 76
+    },
+    {
+      "timestamp": 30.142,
+      "concurrent_count": 87
+    },
+    {
+      "timestamp": 35.142,
+      "concurrent_count": 110
+    },
+    {
+      "timestamp": 40.154,
+      "concurrent_count": 125
+    },
+    {
+      "timestamp": 45.185,
+      "concurrent_count": 140
+    },
+    {
+      "timestamp": 50.212,
+      "concurrent_count": 162
+    },
+    {
+      "timestamp": 55.256,
+      "concurrent_count": 161
+    },
+    {
+      "timestamp": 60.263,
+      "concurrent_count": 162
+    },
+    {
+      "timestamp": 65.269,
+      "concurrent_count": 160
+    },
+    {
+      "timestamp": 70.299,
+      "concurrent_count": 156
+    },
+    {
+      "timestamp": 75.314,
+      "concurrent_count": 146
+    },
+    {
+      "timestamp": 80.333,
+      "concurrent_count": 145
+    },
+    {
+      "timestamp": 85.352,
+      "concurrent_count": 142
+    },
+    {
+      "timestamp": 90.372,
+      "concurrent_count": 138
+    },
+    {
+      "timestamp": 95.405,
+      "concurrent_count": 137
+    },
+    {
+      "timestamp": 100.438,
+      "concurrent_count": 134
+    },
+    {
+      "timestamp": 105.478,
+      "concurrent_count": 133
+    },
+    {
+      "timestamp": 110.517,
+      "concurrent_count": 127
+    },
+    {
+      "timestamp": 115.532,
+      "concurrent_count": 123
+    },
+    {
+      "timestamp": 120.555,
+      "concurrent_count": 123
+    },
+    {
+      "timestamp": 125.594,
+      "concurrent_count": 122
+    },
+    {
+      "timestamp": 130.626,
+      "concurrent_count": 116
+    },
+    {
+      "timestamp": 135.632,
+      "concurrent_count": 112
+    },
+    {
+      "timestamp": 140.642,
+      "concurrent_count": 108
+    },
+    {
+      "timestamp": 145.642,
+      "concurrent_count": 106
+    },
+    {
+      "timestamp": 150.667,
+      "concurrent_count": 105
+    },
+    {
+      "timestamp": 155.702,
+      "concurrent_count": 102
+    },
+    {
+      "timestamp": 160.741,
+      "concurrent_count": 104
+    },
+    {
+      "timestamp": 165.765,
+      "concurrent_count": 103
+    },
+    {
+      "timestamp": 170.773,
+      "concurrent_count": 104
+    },
+    {
+      "timestamp": 175.787,
+      "concurrent_count": 102
+    },
+    {
+      "timestamp": 180.8,
+      "concurrent_count": 102
+    },
+    {
+      "timestamp": 185.835,
+      "concurrent_count": 100
+    },
+    {
+      "timestamp": 190.873,
+      "concurrent_count": 100
+    },
+    {
+      "timestamp": 195.882,
+      "concurrent_count": 102
+    },
+    {
+      "timestamp": 200.893,
+      "concurrent_count": 103
+    },
+    {
+      "timestamp": 205.918,
+      "concurrent_count": 102
+    },
+    {
+      "timestamp": 213.729,
+      "concurrent_count": 101
+    },
+    {
+      "timestamp": 218.759,
+      "concurrent_count": 99
+    },
+    {
+      "timestamp": 223.797,
+      "concurrent_count": 98
+    },
+    {
+      "timestamp": 228.816,
+      "concurrent_count": 98
+    },
+    {
+      "timestamp": 233.824,
+      "concurrent_count": 98
+    },
+    {
+      "timestamp": 238.836,
+      "concurrent_count": 95
+    },
+    {
+      "timestamp": 243.875,
+      "concurrent_count": 91
+    },
+    {
+      "timestamp": 248.885,
+      "concurrent_count": 89
+    },
+    {
+      "timestamp": 253.912,
+      "concurrent_count": 91
+    },
+    {
+      "timestamp": 262.067,
+      "concurrent_count": 89
+    },
+    {
+      "timestamp": 267.094,
+      "concurrent_count": 92
+    },
+    {
+      "timestamp": 272.102,
+      "concurrent_count": 92
+    },
+    {
+      "timestamp": 277.107,
+      "concurrent_count": 91
+    },
+    {
+      "timestamp": 282.127,
+      "concurrent_count": 89
+    },
+    {
+      "timestamp": 291.712,
+      "concurrent_count": 89
+    },
+    {
+      "timestamp": 296.737,
+      "concurrent_count": 90
+    },
+    {
+      "timestamp": 301.764,
+      "concurrent_count": 91
+    },
+    {
+      "timestamp": 306.794,
+      "concurrent_count": 88
+    },
+    {
+      "timestamp": 311.8,
+      "concurrent_count": 88
+    },
+    {
+      "timestamp": 316.828,
+      "concurrent_count": 86
+    },
+    {
+      "timestamp": 321.834,
+      "concurrent_count": 83
+    },
+    {
+      "timestamp": 326.861,
+      "concurrent_count": 83
+    },
+    {
+      "timestamp": 331.887,
+      "concurrent_count": 82
+    },
+    {
+      "timestamp": 336.919,
+      "concurrent_count": 80
+    },
+    {
+      "timestamp": 341.924,
+      "concurrent_count": 81
+    },
+    {
+      "timestamp": 346.932,
+      "concurrent_count": 81
+    },
+    {
+      "timestamp": 351.948,
+      "concurrent_count": 83
+    },
+    {
+      "timestamp": 356.956,
+      "concurrent_count": 84
+    },
+    {
+      "timestamp": 361.966,
+      "concurrent_count": 84
+    },
+    {
+      "timestamp": 367.732,
+      "concurrent_count": 85
+    },
+    {
+      "timestamp": 372.748,
+      "concurrent_count": 83
+    },
+    {
+      "timestamp": 377.765,
+      "concurrent_count": 81
+    },
+    {
+      "timestamp": 382.792,
+      "concurrent_count": 81
+    },
+    {
+      "timestamp": 387.832,
+      "concurrent_count": 80
+    },
+    {
+      "timestamp": 392.866,
+      "concurrent_count": 81
+    },
+    {
+      "timestamp": 397.887,
+      "concurrent_count": 81
+    },
+    {
+      "timestamp": 402.916,
+      "concurrent_count": 83
+    },
+    {
+      "timestamp": 407.923,
+      "concurrent_count": 83
+    },
+    {
+      "timestamp": 412.924,
+      "concurrent_count": 83
+    },
+    {
+      "timestamp": 417.924,
+      "concurrent_count": 82
+    },
+    {
+      "timestamp": 422.96,
+      "concurrent_count": 81
+    },
+    {
+      "timestamp": 427.978,
+      "concurrent_count": 79
+    },
+    {
+      "timestamp": 432.999,
+      "concurrent_count": 80
+    },
+    {
+      "timestamp": 438.019,
+      "concurrent_count": 79
+    },
+    {
+      "timestamp": 443.027,
+      "concurrent_count": 79
+    },
+    {
+      "timestamp": 448.049,
+      "concurrent_count": 79
+    },
+    {
+      "timestamp": 453.083,
+      "concurrent_count": 79
+    },
+    {
+      "timestamp": 458.874,
+      "concurrent_count": 77
+    },
+    {
+      "timestamp": 463.897,
+      "concurrent_count": 76
+    },
+    {
+      "timestamp": 468.923,
+      "concurrent_count": 77
+    },
+    {
+      "timestamp": 473.938,
+      "concurrent_count": 78
+    },
+    {
+      "timestamp": 488.364,
+      "concurrent_count": 77
+    },
+    {
+      "timestamp": 493.377,
+      "concurrent_count": 77
+    },
+    {
+      "timestamp": 501.021,
+      "concurrent_count": 78
+    },
+    {
+      "timestamp": 506.043,
+      "concurrent_count": 78
+    },
+    {
+      "timestamp": 511.051,
+      "concurrent_count": 77
+    },
+    {
+      "timestamp": 516.053,
+      "concurrent_count": 76
+    },
+    {
+      "timestamp": 521.069,
+      "concurrent_count": 75
+    },
+    {
+      "timestamp": 526.104,
+      "concurrent_count": 74
+    },
+    {
+      "timestamp": 531.107,
+      "concurrent_count": 73
+    },
+    {
+      "timestamp": 536.132,
+      "concurrent_count": 72
+    },
+    {
+      "timestamp": 543.979,
+      "concurrent_count": 70
+    },
+    {
+      "timestamp": 551.153,
+      "concurrent_count": 71
+    },
+    {
+      "timestamp": 568.95,
+      "concurrent_count": 71
+    },
+    {
+      "timestamp": 573.951,
+      "concurrent_count": 73
+    },
+    {
+      "timestamp": 581.97,
+      "concurrent_count": 73
+    },
+    {
+      "timestamp": 586.997,
+      "concurrent_count": 73
+    },
+    {
+      "timestamp": 592.339,
+      "concurrent_count": 72
+    },
+    {
+      "timestamp": 597.354,
+      "concurrent_count": 72
+    },
+    {
+      "timestamp": 602.357,
+      "concurrent_count": 71
+    },
+    {
+      "timestamp": 608.707,
+      "concurrent_count": 70
+    },
+    {
+      "timestamp": 613.714,
+      "concurrent_count": 70
+    },
+    {
+      "timestamp": 618.736,
+      "concurrent_count": 70
+    },
+    {
+      "timestamp": 623.776,
+      "concurrent_count": 71
+    },
+    {
+      "timestamp": 628.777,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 637.925,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 642.954,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 647.98,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 653.416,
+      "concurrent_count": 67
+    },
+    {
+      "timestamp": 658.447,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 663.476,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 668.488,
+      "concurrent_count": 67
+    },
+    {
+      "timestamp": 674.983,
+      "concurrent_count": 67
+    },
+    {
+      "timestamp": 680.594,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 685.635,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 691.849,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 696.873,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 701.891,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 706.916,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 711.923,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 716.96,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 721.97,
+      "concurrent_count": 69
+    },
+    {
+      "timestamp": 728.218,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 733.223,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 738.225,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 743.239,
+      "concurrent_count": 68
+    },
+    {
+      "timestamp": 749.613,
+      "concurrent_count": 67
+    },
+    {
+      "timestamp": 756.327,
+      "concurrent_count": 66
+    },
+    {
+      "timestamp": 768.089,
+      "concurrent_count": 65
+    },
+    {
+      "timestamp": 776.402,
+      "concurrent_count": 65
+    },
+    {
+      "timestamp": 781.404,
+      "concurrent_count": 66
+    },
+    {
+      "timestamp": 786.424,
+      "concurrent_count": 65
+    },
+    {
+      "timestamp": 791.439,
+      "concurrent_count": 63
+    },
+    {
+      "timestamp": 796.475,
+      "concurrent_count": 63
+    },
+    {
+      "timestamp": 801.493,
+      "concurrent_count": 63
+    },
+    {
+      "timestamp": 810.049,
+      "concurrent_count": 63
+    },
+    {
+      "timestamp": 815.054,
+      "concurrent_count": 63
+    },
+    {
+      "timestamp": 820.063,
+      "concurrent_count": 62
+    },
+    {
+      "timestamp": 825.081,
+      "concurrent_count": 61
+    },
+    {
+      "timestamp": 830.085,
+      "concurrent_count": 61
+    },
+    {
+      "timestamp": 835.104,
+      "concurrent_count": 60
+    },
+    {
+      "timestamp": 840.121,
+      "concurrent_count": 60
+    },
+    {
+      "timestamp": 848.836,
+      "concurrent_count": 59
+    },
+    {
+      "timestamp": 865.486,
+      "concurrent_count": 59
+    },
+    {
+      "timestamp": 870.858,
+      "concurrent_count": 60
+    },
+    {
+      "timestamp": 878.063,
+      "concurrent_count": 60
+    },
+    {
+      "timestamp": 887.783,
+      "concurrent_count": 60
+    },
+    {
+      "timestamp": 892.803,
+      "concurrent_count": 59
+    },
+    {
+      "timestamp": 897.832,
+      "concurrent_count": 59
+    },
+    {
+      "timestamp": 904.499,
+      "concurrent_count": 60
+    },
+    {
+      "timestamp": 909.524,
+      "concurrent_count": 59
+    },
+    {
+      "timestamp": 914.544,
+      "concurrent_count": 59
+    },
+    {
+      "timestamp": 926.101,
+      "concurrent_count": 57
+    },
+    {
+      "timestamp": 931.139,
+      "concurrent_count": 57
+    },
+    {
+      "timestamp": 946.371,
+      "concurrent_count": 54
+    },
+    {
+      "timestamp": 951.385,
+      "concurrent_count": 55
+    },
+    {
+      "timestamp": 956.398,
+      "concurrent_count": 54
+    },
+    {
+      "timestamp": 963.828,
+      "concurrent_count": 54
+    },
+    {
+      "timestamp": 980.532,
+      "concurrent_count": 53
+    },
+    {
+      "timestamp": 985.544,
+      "concurrent_count": 53
+    },
+    {
+      "timestamp": 993.647,
+      "concurrent_count": 51
+    },
+    {
+      "timestamp": 1002.306,
+      "concurrent_count": 52
+    },
+    {
+      "timestamp": 1007.626,
+      "concurrent_count": 53
+    },
+    {
+      "timestamp": 1027.395,
+      "concurrent_count": 54
+    },
+    {
+      "timestamp": 1032.429,
+      "concurrent_count": 54
+    },
+    {
+      "timestamp": 1037.438,
+      "concurrent_count": 52
+    },
+    {
+      "timestamp": 1042.46,
+      "concurrent_count": 51
+    },
+    {
+      "timestamp": 1047.502,
+      "concurrent_count": 51
+    },
+    {
+      "timestamp": 1052.509,
+      "concurrent_count": 49
+    },
+    {
+      "timestamp": 1057.546,
+      "concurrent_count": 48
+    },
+    {
+      "timestamp": 1066.02,
+      "concurrent_count": 48
+    },
+    {
+      "timestamp": 1071.022,
+      "concurrent_count": 48
+    },
+    {
+      "timestamp": 1076.056,
+      "concurrent_count": 47
+    },
+    {
+      "timestamp": 1081.064,
+      "concurrent_count": 46
+    },
+    {
+      "timestamp": 1089.169,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1094.196,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1099.215,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1104.406,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1109.419,
+      "concurrent_count": 44
+    },
+    {
+      "timestamp": 1121.824,
+      "concurrent_count": 44
+    },
+    {
+      "timestamp": 1126.834,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1147.321,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1152.333,
+      "concurrent_count": 46
+    },
+    {
+      "timestamp": 1157.337,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1163.796,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1168.798,
+      "concurrent_count": 46
+    },
+    {
+      "timestamp": 1176.865,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1181.882,
+      "concurrent_count": 45
+    },
+    {
+      "timestamp": 1188.35,
+      "concurrent_count": 44
+    },
+    {
+      "timestamp": 1193.368,
+      "concurrent_count": 44
+    },
+    {
+      "timestamp": 1219.795,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1224.815,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1231.18,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1236.216,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1241.261,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1248.375,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1253.393,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1261.373,
+      "concurrent_count": 42
+    },
+    {
+      "timestamp": 1266.398,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1271.407,
+      "concurrent_count": 42
+    },
+    {
+      "timestamp": 1276.442,
+      "concurrent_count": 42
+    },
+    {
+      "timestamp": 1281.47,
+      "concurrent_count": 42
+    },
+    {
+      "timestamp": 1286.51,
+      "concurrent_count": 43
+    },
+    {
+      "timestamp": 1291.539,
+      "concurrent_count": 42
+    },
+    {
+      "timestamp": 1296.543,
+      "concurrent_count": 41
+    },
+    {
+      "timestamp": 1301.548,
+      "concurrent_count": 40
+    },
+    {
+      "timestamp": 1310.427,
+      "concurrent_count": 40
+    },
+    {
+      "timestamp": 1315.428,
+      "concurrent_count": 40
+    },
+    {
+      "timestamp": 1328.363,
+      "concurrent_count": 40
+    },
+    {
+      "timestamp": 1336.776,
+      "concurrent_count": 40
+    },
+    {
+      "timestamp": 1347.065,
+      "concurrent_count": 39
+    },
+    {
+      "timestamp": 1366.267,
+      "concurrent_count": 39
+    },
+    {
+      "timestamp": 1371.303,
+      "concurrent_count": 39
+    },
+    {
+      "timestamp": 1377.28,
+      "concurrent_count": 39
+    },
+    {
+      "timestamp": 1382.314,
+      "concurrent_count": 39
+    },
+    {
+      "timestamp": 1387.332,
+      "concurrent_count": 38
+    },
+    {
+      "timestamp": 1392.367,
+      "concurrent_count": 38
+    },
+    {
+      "timestamp": 1409.962,
+      "concurrent_count": 37
+    },
+    {
+      "timestamp": 1414.998,
+      "concurrent_count": 38
+    },
+    {
+      "timestamp": 1427.679,
+      "concurrent_count": 37
+    },
+    {
+      "timestamp": 1432.804,
+      "concurrent_count": 36
+    },
+    {
+      "timestamp": 1437.839,
+      "concurrent_count": 36
+    },
+    {
+      "timestamp": 1452.181,
+      "concurrent_count": 35
+    },
+    {
+      "timestamp": 1457.203,
+      "concurrent_count": 34
+    },
+    {
+      "timestamp": 1462.219,
+      "concurrent_count": 34
+    },
+    {
+      "timestamp": 1477.347,
+      "concurrent_count": 33
+    },
+    {
+      "timestamp": 1482.362,
+      "concurrent_count": 33
+    },
+    {
+      "timestamp": 1487.386,
+      "concurrent_count": 33
+    },
+    {
+      "timestamp": 1493.933,
+      "concurrent_count": 33
+    },
+    {
+      "timestamp": 1498.941,
+      "concurrent_count": 33
+    },
+    {
+      "timestamp": 1504.316,
+      "concurrent_count": 32
+    },
+    {
+      "timestamp": 1509.335,
+      "concurrent_count": 32
+    },
+    {
+      "timestamp": 1521.089,
+      "concurrent_count": 31
+    },
+    {
+      "timestamp": 1526.636,
+      "concurrent_count": 31
+    },
+    {
+      "timestamp": 1531.646,
+      "concurrent_count": 31
+    },
+    {
+      "timestamp": 1547.259,
+      "concurrent_count": 30
+    },
+    {
+      "timestamp": 1552.278,
+      "concurrent_count": 30
+    },
+    {
+      "timestamp": 1557.282,
+      "concurrent_count": 30
+    },
+    {
+      "timestamp": 1573.466,
+      "concurrent_count": 29
+    },
+    {
+      "timestamp": 1578.809,
+      "concurrent_count": 29
+    },
+    {
+      "timestamp": 1591.285,
+      "concurrent_count": 28
+    },
+    {
+      "timestamp": 1596.285,
+      "concurrent_count": 28
+    },
+    {
+      "timestamp": 1605.54,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1617.611,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1628.8,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1641.935,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1646.956,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1654.767,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1659.781,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1685.291,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1690.296,
+      "concurrent_count": 27
+    },
+    {
+      "timestamp": 1695.339,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1700.629,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1706.55,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1719.322,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1724.342,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1731.423,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1736.437,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1750.626,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1755.653,
+      "concurrent_count": 26
+    },
+    {
+      "timestamp": 1762.168,
+      "concurrent_count": 25
+    },
+    {
+      "timestamp": 1823.462,
+      "concurrent_count": 24
+    },
+    {
+      "timestamp": 1828.488,
+      "concurrent_count": 24
+    },
+    {
+      "timestamp": 1922.295,
+      "concurrent_count": 23
+    },
+    {
+      "timestamp": 1966.054,
+      "concurrent_count": 22
+    },
+    {
+      "timestamp": 1971.069,
+      "concurrent_count": 22
+    },
+    {
+      "timestamp": 1980.62,
+      "concurrent_count": 21
+    },
+    {
+      "timestamp": 2027.521,
+      "concurrent_count": 20
+    },
+    {
+      "timestamp": 2032.553,
+      "concurrent_count": 20
+    },
+    {
+      "timestamp": 2051.952,
+      "concurrent_count": 20
+    },
+    {
+      "timestamp": 2056.991,
+      "concurrent_count": 20
+    },
+    {
+      "timestamp": 2066.858,
+      "concurrent_count": 19
+    },
+    {
+      "timestamp": 2071.871,
+      "concurrent_count": 18
+    },
+    {
+      "timestamp": 2076.903,
+      "concurrent_count": 18
+    },
+    {
+      "timestamp": 2081.909,
+      "concurrent_count": 17
+    },
+    {
+      "timestamp": 2095.974,
+      "concurrent_count": 16
+    },
+    {
+      "timestamp": 2111.284,
+      "concurrent_count": 16
+    },
+    {
+      "timestamp": 2165.723,
+      "concurrent_count": 16
+    },
+    {
+      "timestamp": 2170.745,
+      "concurrent_count": 16
+    },
+    {
+      "timestamp": 2219.231,
+      "concurrent_count": 15
+    },
+    {
+      "timestamp": 2243.569,
+      "concurrent_count": 15
+    },
+    {
+      "timestamp": 2317.451,
+      "concurrent_count": 15
+    },
+    {
+      "timestamp": 2322.457,
+      "concurrent_count": 15
+    },
+    {
+      "timestamp": 2337.004,
+      "concurrent_count": 14
+    },
+    {
+      "timestamp": 2393.943,
+      "concurrent_count": 13
+    },
+    {
+      "timestamp": 2479.103,
+      "concurrent_count": 12
+    },
+    {
+      "timestamp": 2484.135,
+      "concurrent_count": 12
+    },
+    {
+      "timestamp": 2519.52,
+      "concurrent_count": 11
+    },
+    {
+      "timestamp": 2534.339,
+      "concurrent_count": 10
+    },
+    {
+      "timestamp": 2556.249,
+      "concurrent_count": 10
+    },
+    {
+      "timestamp": 2561.269,
+      "concurrent_count": 10
+    },
+    {
+      "timestamp": 2633.355,
+      "concurrent_count": 9
+    },
+    {
+      "timestamp": 2641.404,
+      "concurrent_count": 9
+    },
+    {
+      "timestamp": 2646.41,
+      "concurrent_count": 9
+    },
+    {
+      "timestamp": 2669.347,
+      "concurrent_count": 8
+    },
+    {
+      "timestamp": 2683.801,
+      "concurrent_count": 7
+    },
+    {
+      "timestamp": 2797.137,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 2937.576,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 2989.271,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 3026.221,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 3031.243,
+      "concurrent_count": 7
+    },
+    {
+      "timestamp": 3036.248,
+      "concurrent_count": 7
+    },
+    {
+      "timestamp": 3088.255,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 3112.512,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 3143.162,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 3148.17,
+      "concurrent_count": 6
+    },
+    {
+      "timestamp": 3232.139,
+      "concurrent_count": 5
+    },
+    {
+      "timestamp": 3244.618,
+      "concurrent_count": 5
+    },
+    {
+      "timestamp": 3250.439,
+      "concurrent_count": 4
+    },
+    {
+      "timestamp": 3255.467,
+      "concurrent_count": 4
+    },
+    {
+      "timestamp": 3285.325,
+      "concurrent_count": 3
+    },
+    {
+      "timestamp": 3295.903,
+      "concurrent_count": 3
+    },
+    {
+      "timestamp": 3908.36,
+      "concurrent_count": 2
+    },
+    {
+      "timestamp": 4218.412,
+      "concurrent_count": 1
+    },
+    {
+      "timestamp": 4223.428,
+      "concurrent_count": 1
+    },
+    {
+      "timestamp": 4320.583,
+      "concurrent_count": 1
+    },
+    {
+      "timestamp": 4325.618,
+      "concurrent_count": 1
+    },
+    {
+      "timestamp": 4476.781,
+      "concurrent_count": 1
+    },
+    {
+      "timestamp": 4481.819,
+      "concurrent_count": 1
+    },
+    {
+      "timestamp": 4483.363,
+      "concurrent_count": 0
+    }
+  ],
+  "scheduled_duration_seconds": 4476.9220000000005,
+  "timing": {
+    "replay_plan_ready": "2027-01-01T11:23:43.415390+00:00",
+    "workload_start": "2027-01-01T11:23:43.936388+00:00",
+    "first_request_sent": "2027-01-01T11:23:44.078436+00:00",
+    "first_request_sent_seconds": 0.14204823598265648,
+    "last_output_received": "2027-01-01T12:38:27.439527+00:00",
+    "last_output_received_seconds": 4483.503144008981,
+    "cleanup_start": "2027-01-01T12:38:27.440467+00:00",
+    "shutdown_complete": "2027-01-01T12:38:28.568225+00:00",
+    "start": "2027-01-01T11:23:06.586836+00:00",
+    "end": "2027-01-01T12:38:28.568225+00:00",
+    "service_window_duration_seconds": 4483.503144008981,
+    "cleanup_duration_seconds": 0.00260317197535187,
+    "shutdown_duration_seconds": 1.1251506879925728
+  },
+  "termination": {
+    "status": "completed",
+    "configured_timeout_seconds": 7200.0,
+    "timed_out": false,
+    "service_window_duration_seconds": 4483.503144008981,
+    "seconds_since_last_completed_turn": 0.0,
+    "selected_session_count": 200,
+    "completed_session_count": 200,
+    "incomplete_session_count": 0,
+    "selected_request_count": 897,
+    "completed_request_count": 897,
+    "incomplete_request_count": 0,
+    "total_generated_tokens": 75541
+  },
+  "total_generated_tokens": 75541,
+  "requests_per_second": 0.2000667717159079,
+  "output_tokens_per_second_service_window": 16.848655520837678,
+  "send_lateness_seconds": {
+    "p50": 0.0007705490097578149,
+    "p95": 0.0017731449925584286,
+    "max": 0.24236785596340837
+  },
+  "all_turn_ttft_seconds": {
+    "p50": 0.0730596209759824,
+    "p95": 0.08981266594491899,
+    "max": 0.1665380490012467
+  },
+  "resumed_turn_ttft_seconds": {
+    "p50": 0.07320629397872835,
+    "p95": 0.08887942600995302,
+    "max": 0.1665380490012467
+  },
+  "all_turn_latency_seconds": {
+    "p50": 2.9655823709908873,
+    "p95": 8.045865811989643,
+    "max": 21.970288155018352
+  },
+  "resumed_turn_latency_seconds": {
+    "p50": 2.8381774610024877,
+    "p95": 7.884179036016576,
+    "max": 21.970288155018352
+  },
+  "generation_policy": {
+    "name": "every_user_turn_then_scored_closing_turn",
+    "ignore_eos": false,
+    "max_tokens_per_turn": 512,
+    "temperature": 0.3,
+    "description": "Each dataset user turn and the closing scoring turn generate until EOS or the token cap. The session stays open between turns. Only the closing turn is scored."
+  },
+  "warm_dtype": null,
+  "warm_pool_blocks": 0,
+  "thresholds": {
+    "demotion_start_utilization": null,
+    "demotion_stop_utilization": null
+  },
+  "pressure_ballast": null,
+  "persistent_kv_memory_budget": {
+    "total_kv_budget_bytes": 3758096384,
+    "max_num_seqs": 2048,
+    "hot_bytes_per_block": 1835008,
+    "warm_bytes_per_slot": 946176,
+    "layout": {
+      "formula_version": "qwen3-0.6b-hkv-persistent-v2",
+      "model": "Qwen/Qwen3-0.6B",
+      "attention_layers": 28,
+      "kv_heads": 8,
+      "head_dimension": 128,
+      "hot_dtype": "float16",
+      "hot_dtype_bytes": 2,
+      "warm_dtype": "int8",
+      "warm_dtype_bytes": 1,
+      "warm_inline_scale_bytes_per_token_head": 4,
+      "block_size": 16,
+      "block_table_alignment_tokens": 128,
+      "attention_backend": "TRITON_ATTN",
+      "enforce_eager": true,
+      "topology": {
+        "tensor_parallel_size": 1,
+        "pipeline_parallel_size": 1,
+        "data_parallel_size": 1,
+        "kv_cache_groups": 1,
+        "blocks_per_kv_block": 1
+      },
+      "warm_packed_values_per_byte": 1,
+      "warm_bytes_per_token_head": 132
+    },
+    "derived_num_gpu_blocks": 2048,
+    "derived_hot_kv_budget_bytes": 3758096384,
+    "derived_warm_kv_storage_bytes": 0,
+    "derived_hot_to_warm_map_storage_bytes": 0,
+    "derived_warm_slot_table_storage_bytes": 0,
+    "derived_actual_persistent_kv_bytes": 3758096384,
+    "derived_budget_slack_bytes": 0,
+    "block_rounding_tolerance_bytes": 1835007,
+    "warm_pool_allocation": "none",
+    "on_demand_warm_pool_blocks": 0,
+    "on_demand_warm_kv_storage_bytes": 0,
+    "on_demand_hot_to_warm_map_storage_bytes": 0,
+    "on_demand_warm_slot_table_storage_bytes": 0
+  },
+  "runtime_persistent_kv_memory": {
+    "num_gpu_blocks": 2048,
+    "hot_kv_storage_bytes": 3758096384,
+    "warm_kv_storage_bytes": 0,
+    "hot_to_warm_map_storage_bytes": 0,
+    "warm_slot_table_storage_bytes": 0,
+    "actual_persistent_kv_bytes": 3758096384,
+    "configured_total_kv_budget_bytes": 3758096384,
+    "derived_hot_kv_budget_bytes": 3758096384,
+    "budget_slack_bytes": 0
+  },
+  "hkv_observation": {
+    "samples": 75674,
+    "warm_observed": false,
+    "peak_warm_blocks": 0,
+    "peak_warm_requests": 0,
+    "peak_owned_warm_slots": 0,
+    "allocator_consistent": true,
+    "max_gpu_allocated_bytes": 7333542400,
+    "max_gpu_reserved_bytes": 7539261440,
+    "num_gpu_blocks": 2048,
+    "hot_kv_storage_bytes": 3758096384,
+    "warm_kv_storage_bytes": 0,
+    "hot_to_warm_map_storage_bytes": 0,
+    "warm_slot_table_storage_bytes": 0,
+    "actual_persistent_kv_bytes": 3758096384,
+    "configured_total_kv_budget_bytes": 3758096384,
+    "derived_hot_kv_budget_bytes": 3758096384,
+    "budget_slack_bytes": 0,
+    "final_warm_blocks": 0,
+    "cleanup_complete": true,
+    "max_concurrent_sessions": 164,
+    "concurrent_session_samples": [
+      {
+        "timestamp": 0.0,
+        "concurrent_count": 1
+      },
+      {
+        "timestamp": 5.015,
+        "concurrent_count": 19
+      },
+      {
+        "timestamp": 10.025,
+        "concurrent_count": 39
+      },
+      {
+        "timestamp": 15.05,
+        "concurrent_count": 52
+      },
+      {
+        "timestamp": 20.085,
+        "concurrent_count": 64
+      },
+      {
+        "timestamp": 25.118,
+        "concurrent_count": 76
+      },
+      {
+        "timestamp": 30.142,
+        "concurrent_count": 87
+      },
+      {
+        "timestamp": 35.142,
+        "concurrent_count": 110
+      },
+      {
+        "timestamp": 40.154,
+        "concurrent_count": 125
+      },
+      {
+        "timestamp": 45.185,
+        "concurrent_count": 140
+      },
+      {
+        "timestamp": 50.212,
+        "concurrent_count": 162
+      },
+      {
+        "timestamp": 55.256,
+        "concurrent_count": 161
+      },
+      {
+        "timestamp": 60.263,
+        "concurrent_count": 162
+      },
+      {
+        "timestamp": 65.269,
+        "concurrent_count": 160
+      },
+      {
+        "timestamp": 70.299,
+        "concurrent_count": 156
+      },
+      {
+        "timestamp": 75.314,
+        "concurrent_count": 146
+      },
+      {
+        "timestamp": 80.333,
+        "concurrent_count": 145
+      },
+      {
+        "timestamp": 85.352,
+        "concurrent_count": 142
+      },
+      {
+        "timestamp": 90.372,
+        "concurrent_count": 138
+      },
+      {
+        "timestamp": 95.405,
+        "concurrent_count": 137
+      },
+      {
+        "timestamp": 100.438,
+        "concurrent_count": 134
+      },
+      {
+        "timestamp": 105.478,
+        "concurrent_count": 133
+      },
+      {
+        "timestamp": 110.517,
+        "concurrent_count": 127
+      },
+      {
+        "timestamp": 115.532,
+        "concurrent_count": 123
+      },
+      {
+        "timestamp": 120.555,
+        "concurrent_count": 123
+      },
+      {
+        "timestamp": 125.594,
+        "concurrent_count": 122
+      },
+      {
+        "timestamp": 130.626,
+        "concurrent_count": 116
+      },
+      {
+        "timestamp": 135.632,
+        "concurrent_count": 112
+      },
+      {
+        "timestamp": 140.642,
+        "concurrent_count": 108
+      },
+      {
+        "timestamp": 145.642,
+        "concurrent_count": 106
+      },
+      {
+        "timestamp": 150.667,
+        "concurrent_count": 105
+      },
+      {
+        "timestamp": 155.702,
+        "concurrent_count": 102
+      },
+      {
+        "timestamp": 160.741,
+        "concurrent_count": 104
+      },
+      {
+        "timestamp": 165.765,
+        "concurrent_count": 103
+      },
+      {
+        "timestamp": 170.773,
+        "concurrent_count": 104
+      },
+      {
+        "timestamp": 175.787,
+        "concurrent_count": 102
+      },
+      {
+        "timestamp": 180.8,
+        "concurrent_count": 102
+      },
+      {
+        "timestamp": 185.835,
+        "concurrent_count": 100
+      },
+      {
+        "timestamp": 190.873,
+        "concurrent_count": 100
+      },
+      {
+        "timestamp": 195.882,
+        "concurrent_count": 102
+      },
+      {
+        "timestamp": 200.893,
+        "concurrent_count": 103
+      },
+      {
+        "timestamp": 205.918,
+        "concurrent_count": 102
+      },
+      {
+        "timestamp": 213.729,
+        "concurrent_count": 101
+      },
+      {
+        "timestamp": 218.759,
+        "concurrent_count": 99
+      },
+      {
+        "timestamp": 223.797,
+        "concurrent_count": 98
+      },
+      {
+        "timestamp": 228.816,
+        "concurrent_count": 98
+      },
+      {
+        "timestamp": 233.824,
+        "concurrent_count": 98
+      },
+      {
+        "timestamp": 238.836,
+        "concurrent_count": 95
+      },
+      {
+        "timestamp": 243.875,
+        "concurrent_count": 91
+      },
+      {
+        "timestamp": 248.885,
+        "concurrent_count": 89
+      },
+      {
+        "timestamp": 253.912,
+        "concurrent_count": 91
+      },
+      {
+        "timestamp": 262.067,
+        "concurrent_count": 89
+      },
+      {
+        "timestamp": 267.094,
+        "concurrent_count": 92
+      },
+      {
+        "timestamp": 272.102,
+        "concurrent_count": 92
+      },
+      {
+        "timestamp": 277.107,
+        "concurrent_count": 91
+      },
+      {
+        "timestamp": 282.127,
+        "concurrent_count": 89
+      },
+      {
+        "timestamp": 291.712,
+        "concurrent_count": 89
+      },
+      {
+        "timestamp": 296.737,
+        "concurrent_count": 90
+      },
+      {
+        "timestamp": 301.764,
+        "concurrent_count": 91
+      },
+      {
+        "timestamp": 306.794,
+        "concurrent_count": 88
+      },
+      {
+        "timestamp": 311.8,
+        "concurrent_count": 88
+      },
+      {
+        "timestamp": 316.828,
+        "concurrent_count": 86
+      },
+      {
+        "timestamp": 321.834,
+        "concurrent_count": 83
+      },
+      {
+        "timestamp": 326.861,
+        "concurrent_count": 83
+      },
+      {
+        "timestamp": 331.887,
+        "concurrent_count": 82
+      },
+      {
+        "timestamp": 336.919,
+        "concurrent_count": 80
+      },
+      {
+        "timestamp": 341.924,
+        "concurrent_count": 81
+      },
+      {
+        "timestamp": 346.932,
+        "concurrent_count": 81
+      },
+      {
+        "timestamp": 351.948,
+        "concurrent_count": 83
+      },
+      {
+        "timestamp": 356.956,
+        "concurrent_count": 84
+      },
+      {
+        "timestamp": 361.966,
+        "concurrent_count": 84
+      },
+      {
+        "timestamp": 367.732,
+        "concurrent_count": 85
+      },
+      {
+        "timestamp": 372.748,
+        "concurrent_count": 83
+      },
+      {
+        "timestamp": 377.765,
+        "concurrent_count": 81
+      },
+      {
+        "timestamp": 382.792,
+        "concurrent_count": 81
+      },
+      {
+        "timestamp": 387.832,
+        "concurrent_count": 80
+      },
+      {
+        "timestamp": 392.866,
+        "concurrent_count": 81
+      },
+      {
+        "timestamp": 397.887,
+        "concurrent_count": 81
+      },
+      {
+        "timestamp": 402.916,
+        "concurrent_count": 83
+      },
+      {
+        "timestamp": 407.923,
+        "concurrent_count": 83
+      },
+      {
+        "timestamp": 412.924,
+        "concurrent_count": 83
+      },
+      {
+        "timestamp": 417.924,
+        "concurrent_count": 82
+      },
+      {
+        "timestamp": 422.96,
+        "concurrent_count": 81
+      },
+      {
+        "timestamp": 427.978,
+        "concurrent_count": 79
+      },
+      {
+        "timestamp": 432.999,
+        "concurrent_count": 80
+      },
+      {
+        "timestamp": 438.019,
+        "concurrent_count": 79
+      },
+      {
+        "timestamp": 443.027,
+        "concurrent_count": 79
+      },
+      {
+        "timestamp": 448.049,
+        "concurrent_count": 79
+      },
+      {
+        "timestamp": 453.083,
+        "concurrent_count": 79
+      },
+      {
+        "timestamp": 458.874,
+        "concurrent_count": 77
+      },
+      {
+        "timestamp": 463.897,
+        "concurrent_count": 76
+      },
+      {
+        "timestamp": 468.923,
+        "concurrent_count": 77
+      },
+      {
+        "timestamp": 473.938,
+        "concurrent_count": 78
+      },
+      {
+        "timestamp": 488.364,
+        "concurrent_count": 77
+      },
+      {
+        "timestamp": 493.377,
+        "concurrent_count": 77
+      },
+      {
+        "timestamp": 501.021,
+        "concurrent_count": 78
+      },
+      {
+        "timestamp": 506.043,
+        "concurrent_count": 78
+      },
+      {
+        "timestamp": 511.051,
+        "concurrent_count": 77
+      },
+      {
+        "timestamp": 516.053,
+        "concurrent_count": 76
+      },
+      {
+        "timestamp": 521.069,
+        "concurrent_count": 75
+      },
+      {
+        "timestamp": 526.104,
+        "concurrent_count": 74
+      },
+      {
+        "timestamp": 531.107,
+        "concurrent_count": 73
+      },
+      {
+        "timestamp": 536.132,
+        "concurrent_count": 72
+      },
+      {
+        "timestamp": 543.979,
+        "concurrent_count": 70
+      },
+      {
+        "timestamp": 551.153,
+        "concurrent_count": 71
+      },
+      {
+        "timestamp": 568.95,
+        "concurrent_count": 71
+      },
+      {
+        "timestamp": 573.951,
+        "concurrent_count": 73
+      },
+      {
+        "timestamp": 581.97,
+        "concurrent_count": 73
+      },
+      {
+        "timestamp": 586.997,
+        "concurrent_count": 73
+      },
+      {
+        "timestamp": 592.339,
+        "concurrent_count": 72
+      },
+      {
+        "timestamp": 597.354,
+        "concurrent_count": 72
+      },
+      {
+        "timestamp": 602.357,
+        "concurrent_count": 71
+      },
+      {
+        "timestamp": 608.707,
+        "concurrent_count": 70
+      },
+      {
+        "timestamp": 613.714,
+        "concurrent_count": 70
+      },
+      {
+        "timestamp": 618.736,
+        "concurrent_count": 70
+      },
+      {
+        "timestamp": 623.776,
+        "concurrent_count": 71
+      },
+      {
+        "timestamp": 628.777,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 637.925,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 642.954,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 647.98,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 653.416,
+        "concurrent_count": 67
+      },
+      {
+        "timestamp": 658.447,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 663.476,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 668.488,
+        "concurrent_count": 67
+      },
+      {
+        "timestamp": 674.983,
+        "concurrent_count": 67
+      },
+      {
+        "timestamp": 680.594,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 685.635,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 691.849,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 696.873,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 701.891,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 706.916,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 711.923,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 716.96,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 721.97,
+        "concurrent_count": 69
+      },
+      {
+        "timestamp": 728.218,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 733.223,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 738.225,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 743.239,
+        "concurrent_count": 68
+      },
+      {
+        "timestamp": 749.613,
+        "concurrent_count": 67
+      },
+      {
+        "timestamp": 756.327,
+        "concurrent_count": 66
+      },
+      {
+        "timestamp": 768.089,
+        "concurrent_count": 65
+      },
+      {
+        "timestamp": 776.402,
+        "concurrent_count": 65
+      },
+      {
+        "timestamp": 781.404,
+        "concurrent_count": 66
+      },
+      {
+        "timestamp": 786.424,
+        "concurrent_count": 65
+      },
+      {
+        "timestamp": 791.439,
+        "concurrent_count": 63
+      },
+      {
+        "timestamp": 796.475,
+        "concurrent_count": 63
+      },
+      {
+        "timestamp": 801.493,
+        "concurrent_count": 63
+      },
+      {
+        "timestamp": 810.049,
+        "concurrent_count": 63
+      },
+      {
+        "timestamp": 815.054,
+        "concurrent_count": 63
+      },
+      {
+        "timestamp": 820.063,
+        "concurrent_count": 62
+      },
+      {
+        "timestamp": 825.081,
+        "concurrent_count": 61
+      },
+      {
+        "timestamp": 830.085,
+        "concurrent_count": 61
+      },
+      {
+        "timestamp": 835.104,
+        "concurrent_count": 60
+      },
+      {
+        "timestamp": 840.121,
+        "concurrent_count": 60
+      },
+      {
+        "timestamp": 848.836,
+        "concurrent_count": 59
+      },
+      {
+        "timestamp": 865.486,
+        "concurrent_count": 59
+      },
+      {
+        "timestamp": 870.858,
+        "concurrent_count": 60
+      },
+      {
+        "timestamp": 878.063,
+        "concurrent_count": 60
+      },
+      {
+        "timestamp": 887.783,
+        "concurrent_count": 60
+      },
+      {
+        "timestamp": 892.803,
+        "concurrent_count": 59
+      },
+      {
+        "timestamp": 897.832,
+        "concurrent_count": 59
+      },
+      {
+        "timestamp": 904.499,
+        "concurrent_count": 60
+      },
+      {
+        "timestamp": 909.524,
+        "concurrent_count": 59
+      },
+      {
+        "timestamp": 914.544,
+        "concurrent_count": 59
+      },
+      {
+        "timestamp": 926.101,
+        "concurrent_count": 57
+      },
+      {
+        "timestamp": 931.139,
+        "concurrent_count": 57
+      },
+      {
+        "timestamp": 946.371,
+        "concurrent_count": 54
+      },
+      {
+        "timestamp": 951.385,
+        "concurrent_count": 55
+      },
+      {
+        "timestamp": 956.398,
+        "concurrent_count": 54
+      },
+      {
+        "timestamp": 963.828,
+        "concurrent_count": 54
+      },
+      {
+        "timestamp": 980.532,
+        "concurrent_count": 53
+      },
+      {
+        "timestamp": 985.544,
+        "concurrent_count": 53
+      },
+      {
+        "timestamp": 993.647,
+        "concurrent_count": 51
+      },
+      {
+        "timestamp": 1002.306,
+        "concurrent_count": 52
+      },
+      {
+        "timestamp": 1007.626,
+        "concurrent_count": 53
+      },
+      {
+        "timestamp": 1027.395,
+        "concurrent_count": 54
+      },
+      {
+        "timestamp": 1032.429,
+        "concurrent_count": 54
+      },
+      {
+        "timestamp": 1037.438,
+        "concurrent_count": 52
+      },
+      {
+        "timestamp": 1042.46,
+        "concurrent_count": 51
+      },
+      {
+        "timestamp": 1047.502,
+        "concurrent_count": 51
+      },
+      {
+        "timestamp": 1052.509,
+        "concurrent_count": 49
+      },
+      {
+        "timestamp": 1057.546,
+        "concurrent_count": 48
+      },
+      {
+        "timestamp": 1066.02,
+        "concurrent_count": 48
+      },
+      {
+        "timestamp": 1071.022,
+        "concurrent_count": 48
+      },
+      {
+        "timestamp": 1076.056,
+        "concurrent_count": 47
+      },
+      {
+        "timestamp": 1081.064,
+        "concurrent_count": 46
+      },
+      {
+        "timestamp": 1089.169,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1094.196,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1099.215,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1104.406,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1109.419,
+        "concurrent_count": 44
+      },
+      {
+        "timestamp": 1121.824,
+        "concurrent_count": 44
+      },
+      {
+        "timestamp": 1126.834,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1147.321,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1152.333,
+        "concurrent_count": 46
+      },
+      {
+        "timestamp": 1157.337,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1163.796,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1168.798,
+        "concurrent_count": 46
+      },
+      {
+        "timestamp": 1176.865,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1181.882,
+        "concurrent_count": 45
+      },
+      {
+        "timestamp": 1188.35,
+        "concurrent_count": 44
+      },
+      {
+        "timestamp": 1193.368,
+        "concurrent_count": 44
+      },
+      {
+        "timestamp": 1219.795,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1224.815,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1231.18,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1236.216,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1241.261,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1248.375,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1253.393,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1261.373,
+        "concurrent_count": 42
+      },
+      {
+        "timestamp": 1266.398,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1271.407,
+        "concurrent_count": 42
+      },
+      {
+        "timestamp": 1276.442,
+        "concurrent_count": 42
+      },
+      {
+        "timestamp": 1281.47,
+        "concurrent_count": 42
+      },
+      {
+        "timestamp": 1286.51,
+        "concurrent_count": 43
+      },
+      {
+        "timestamp": 1291.539,
+        "concurrent_count": 42
+      },
+      {
+        "timestamp": 1296.543,
+        "concurrent_count": 41
+      },
+      {
+        "timestamp": 1301.548,
+        "concurrent_count": 40
+      },
+      {
+        "timestamp": 1310.427,
+        "concurrent_count": 40
+      },
+      {
+        "timestamp": 1315.428,
+        "concurrent_count": 40
+      },
+      {
+        "timestamp": 1328.363,
+        "concurrent_count": 40
+      },
+      {
+        "timestamp": 1336.776,
+        "concurrent_count": 40
+      },
+      {
+        "timestamp": 1347.065,
+        "concurrent_count": 39
+      },
+      {
+        "timestamp": 1366.267,
+        "concurrent_count": 39
+      },
+      {
+        "timestamp": 1371.303,
+        "concurrent_count": 39
+      },
+      {
+        "timestamp": 1377.28,
+        "concurrent_count": 39
+      },
+      {
+        "timestamp": 1382.314,
+        "concurrent_count": 39
+      },
+      {
+        "timestamp": 1387.332,
+        "concurrent_count": 38
+      },
+      {
+        "timestamp": 1392.367,
+        "concurrent_count": 38
+      },
+      {
+        "timestamp": 1409.962,
+        "concurrent_count": 37
+      },
+      {
+        "timestamp": 1414.998,
+        "concurrent_count": 38
+      },
+      {
+        "timestamp": 1427.679,
+        "concurrent_count": 37
+      },
+      {
+        "timestamp": 1432.804,
+        "concurrent_count": 36
+      },
+      {
+        "timestamp": 1437.839,
+        "concurrent_count": 36
+      },
+      {
+        "timestamp": 1452.181,
+        "concurrent_count": 35
+      },
+      {
+        "timestamp": 1457.203,
+        "concurrent_count": 34
+      },
+      {
+        "timestamp": 1462.219,
+        "concurrent_count": 34
+      },
+      {
+        "timestamp": 1477.347,
+        "concurrent_count": 33
+      },
+      {
+        "timestamp": 1482.362,
+        "concurrent_count": 33
+      },
+      {
+        "timestamp": 1487.386,
+        "concurrent_count": 33
+      },
+      {
+        "timestamp": 1493.933,
+        "concurrent_count": 33
+      },
+      {
+        "timestamp": 1498.941,
+        "concurrent_count": 33
+      },
+      {
+        "timestamp": 1504.316,
+        "concurrent_count": 32
+      },
+      {
+        "timestamp": 1509.335,
+        "concurrent_count": 32
+      },
+      {
+        "timestamp": 1521.089,
+        "concurrent_count": 31
+      },
+      {
+        "timestamp": 1526.636,
+        "concurrent_count": 31
+      },
+      {
+        "timestamp": 1531.646,
+        "concurrent_count": 31
+      },
+      {
+        "timestamp": 1547.259,
+        "concurrent_count": 30
+      },
+      {
+        "timestamp": 1552.278,
+        "concurrent_count": 30
+      },
+      {
+        "timestamp": 1557.282,
+        "concurrent_count": 30
+      },
+      {
+        "timestamp": 1573.466,
+        "concurrent_count": 29
+      },
+      {
+        "timestamp": 1578.809,
+        "concurrent_count": 29
+      },
+      {
+        "timestamp": 1591.285,
+        "concurrent_count": 28
+      },
+      {
+        "timestamp": 1596.285,
+        "concurrent_count": 28
+      },
+      {
+        "timestamp": 1605.54,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1617.611,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1628.8,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1641.935,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1646.956,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1654.767,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1659.781,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1685.291,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1690.296,
+        "concurrent_count": 27
+      },
+      {
+        "timestamp": 1695.339,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1700.629,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1706.55,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1719.322,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1724.342,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1731.423,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1736.437,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1750.626,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1755.653,
+        "concurrent_count": 26
+      },
+      {
+        "timestamp": 1762.168,
+        "concurrent_count": 25
+      },
+      {
+        "timestamp": 1823.462,
+        "concurrent_count": 24
+      },
+      {
+        "timestamp": 1828.488,
+        "concurrent_count": 24
+      },
+      {
+        "timestamp": 1922.295,
+        "concurrent_count": 23
+      },
+      {
+        "timestamp": 1966.054,
+        "concurrent_count": 22
+      },
+      {
+        "timestamp": 1971.069,
+        "concurrent_count": 22
+      },
+      {
+        "timestamp": 1980.62,
+        "concurrent_count": 21
+      },
+      {
+        "timestamp": 2027.521,
+        "concurrent_count": 20
+      },
+      {
+        "timestamp": 2032.553,
+        "concurrent_count": 20
+      },
+      {
+        "timestamp": 2051.952,
+        "concurrent_count": 20
+      },
+      {
+        "timestamp": 2056.991,
+        "concurrent_count": 20
+      },
+      {
+        "timestamp": 2066.858,
+        "concurrent_count": 19
+      },
+      {
+        "timestamp": 2071.871,
+        "concurrent_count": 18
+      },
+      {
+        "timestamp": 2076.903,
+        "concurrent_count": 18
+      },
+      {
+        "timestamp": 2081.909,
+        "concurrent_count": 17
+      },
+      {
+        "timestamp": 2095.974,
+        "concurrent_count": 16
+      },
+      {
+        "timestamp": 2111.284,
+        "concurrent_count": 16
+      },
+      {
+        "timestamp": 2165.723,
+        "concurrent_count": 16
+      },
+      {
+        "timestamp": 2170.745,
+        "concurrent_count": 16
+      },
+      {
+        "timestamp": 2219.231,
+        "concurrent_count": 15
+      },
+      {
+        "timestamp": 2243.569,
+        "concurrent_count": 15
+      },
+      {
+        "timestamp": 2317.451,
+        "concurrent_count": 15
+      },
+      {
+        "timestamp": 2322.457,
+        "concurrent_count": 15
+      },
+      {
+        "timestamp": 2337.004,
+        "concurrent_count": 14
+      },
+      {
+        "timestamp": 2393.943,
+        "concurrent_count": 13
+      },
+      {
+        "timestamp": 2479.103,
+        "concurrent_count": 12
+      },
+      {
+        "timestamp": 2484.135,
+        "concurrent_count": 12
+      },
+      {
+        "timestamp": 2519.52,
+        "concurrent_count": 11
+      },
+      {
+        "timestamp": 2534.339,
+        "concurrent_count": 10
+      },
+      {
+        "timestamp": 2556.249,
+        "concurrent_count": 10
+      },
+      {
+        "timestamp": 2561.269,
+        "concurrent_count": 10
+      },
+      {
+        "timestamp": 2633.355,
+        "concurrent_count": 9
+      },
+      {
+        "timestamp": 2641.404,
+        "concurrent_count": 9
+      },
+      {
+        "timestamp": 2646.41,
+        "concurrent_count": 9
+      },
+      {
+        "timestamp": 2669.347,
+        "concurrent_count": 8
+      },
+      {
+        "timestamp": 2683.801,
+        "concurrent_count": 7
+      },
+      {
+        "timestamp": 2797.137,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 2937.576,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 2989.271,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 3026.221,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 3031.243,
+        "concurrent_count": 7
+      },
+      {
+        "timestamp": 3036.248,
+        "concurrent_count": 7
+      },
+      {
+        "timestamp": 3088.255,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 3112.512,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 3143.162,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 3148.17,
+        "concurrent_count": 6
+      },
+      {
+        "timestamp": 3232.139,
+        "concurrent_count": 5
+      },
+      {
+        "timestamp": 3244.618,
+        "concurrent_count": 5
+      },
+      {
+        "timestamp": 3250.439,
+        "concurrent_count": 4
+      },
+      {
+        "timestamp": 3255.467,
+        "concurrent_count": 4
+      },
+      {
+        "timestamp": 3285.325,
+        "concurrent_count": 3
+      },
+      {
+        "timestamp": 3295.903,
+        "concurrent_count": 3
+      },
+      {
+        "timestamp": 3908.36,
+        "concurrent_count": 2
+      },
+      {
+        "timestamp": 4218.412,
+        "concurrent_count": 1
+      },
+      {
+        "timestamp": 4223.428,
+        "concurrent_count": 1
+      },
+      {
+        "timestamp": 4320.583,
+        "concurrent_count": 1
+      },
+      {
+        "timestamp": 4325.618,
+        "concurrent_count": 1
+      },
+      {
+        "timestamp": 4476.781,
+        "concurrent_count": 1
+      },
+      {
+        "timestamp": 4481.819,
+        "concurrent_count": 1
+      },
+      {
+        "timestamp": 4483.363,
+        "concurrent_count": 0
+      }
+    ]
+  },
+  "git": {
+    "commit": "ede8260f55e15f5ec572971d2ae4cfc4da9d955c",
+    "dirty": true
+  },
+  "session_scores": [
+    {
+      "session_id": "gsm8k-test-0000",
+      "source_index": 0,
+      "gold_value": 18,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- Janet lays 16 eggs per day.\n- She eats 3 eggs for breakfast.\n- She bakes 4 eggs for her friends.\n- She sells the remainder at $2 per egg.\n\n**Daily egg consumption:**\n- Breakfast: 3 eggs\n- Muffins: 4 eggs\n- Remaining eggs: $16 - 3 - 4 = 9$\n\n**Eggs sold at the market:**\n- 9 eggs \u00d7 $2 = $18\n\n#### <number> 18",
+      "extracted_value": 18.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0001",
+      "source_index": 1,
+      "gold_value": 3,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "A robe takes 2 bolts of blue fiber and half that much white fiber. Half of 2 is 1, so it takes 1 bolt of white fiber.  \nThe total number of bolts is 2 (blue) + 1 (white) = 3.\n\nThus, the answer is:  \n#### 3.",
+      "extracted_value": 3.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0002",
+      "source_index": 2,
+      "gold_value": 70000,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The original cost of the house is $80,000. The value increased by 150%, so the total value is $80,000 + $120,000 = $200,000. \n\nThe profit is the difference between the total value and the original cost: $200,000 - $80,000 = $120,000.\n\n#### <120,000>",
+      "extracted_value": 120000.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 50000.0
+    },
+    {
+      "session_id": "gsm8k-test-0003",
+      "source_index": 3,
+      "gold_value": 540,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "James runs 3 sprints a week, and each sprint is 60 meters. Therefore, the total distance he runs in a week is:\n\n#### 180",
+      "extracted_value": 180.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 360.0
+    },
+    {
+      "session_id": "gsm8k-test-0004",
+      "source_index": 4,
+      "gold_value": 20,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- Wendi gives 15 cups in the morning.\n- Wendi gives 25 cups in the afternoon.\n- Wendi gives 3 cups per meal.\n\nSince there are 20 chickens, the final meal is 3 cups per chicken.\n\nSo, the final meal is 3 cups \u00d7 20 chickens = 60 cups.\n\n#### <60>",
+      "extracted_value": 60.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 40.0
+    },
+    {
+      "session_id": "gsm8k-test-0005",
+      "source_index": 5,
+      "gold_value": 64,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Kylar buys 16 glasses. The cost of the first glass is $5, and each subsequent glass costs 60% of the previous price. This forms a geometric sequence: $5, 3, 1.8, 1.08, \\ldots$.\n\nThe total cost for the 16 glasses is the sum of the first 16 terms of this geometric sequence.\n\n$$\nS = 5 \\times \\frac{0.6^{16} - 1}{0.6 - 1}\n$$\n\n$$\nS = 5 \\times \\frac{1 - 0.6^{16}}{0.4}\n$$\n\n$$\nS \\approx 5 \\times \\frac{1 - 0.000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "extracted_value": 0.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 64.0
+    },
+    {
+      "session_id": "gsm8k-test-0006",
+      "source_index": 6,
+      "gold_value": 260,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let:\n- $ S $ = number of sheep in Seattle\n- $ C $ = number of sheep in Charleston\n- $ T $ = number of sheep in Toulouse\n\nFrom the problem:\n- $ T = 2C $\n- $ C = 4S $\n\nSubstitute $ C = 4S $ into $ T = 2C $:\n- $ T = 2(4S) = 8S $\n\nNow, the total number of sheep is:\n- $ S + C + T = S + 4S + 8S = 13S $\n\nWe are told that Seattle has 20 sheep, so $ S = 20 $.\n\nNow, substitute $ S = 20 $ into the total number of sheep:\n- $ 13 \\times 20 = 260 $\n\nThus, the total number of sheep is:\n\n#### <260>",
+      "extracted_value": 260.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0007",
+      "source_index": 7,
+      "gold_value": 160,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To solve the problem:\n\n1. The total file size is 200 GB.\n2. 40% of the file is downloaded before the restart, which takes 20 minutes.\n3. The remaining 60% of the file is downloaded from scratch, which takes $ 120 \\div 2 = 60 $ minutes.\n\nTotal time to download the file:  \n#### 100.",
+      "extracted_value": 100.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 60.0
+    },
+    {
+      "session_id": "gsm8k-test-0008",
+      "source_index": 8,
+      "gold_value": 45,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John drives for 3 hours at 60 mph:  \nDistance = $60 \\times 3 = 180$ miles.  \n\nHe spends the first 2 hours in traffic, so he spends 2 hours driving.  \nHe then drives for 0.5 hours at 30 mph and 1 hour at 80 mph.  \n\nTotal driving time: $2 + 0.5 + 1 = 3.5$ hours.  \n\nTotal time: 3 hours (first part) + 3.5 hours (driving) = 6.5 hours.  \n\nHe tries to get home in 4 hours, but he spends 2 hours in traffic and 3.5 hours driving.  \n\nHe is 180 miles away from home at the end of the 4-hour trip.  \n\n#### <180>",
+      "extracted_value": 180.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 135.0
+    },
+    {
+      "session_id": "gsm8k-test-0009",
+      "source_index": 9,
+      "gold_value": 460,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Eliza's regular hourly rate is $10. For the first 40 hours, she earns $10 per hour. For the remaining 5 hours, she earns 1.2 \u00d7 $10 = $12 per hour. \n\nHer total earnings for this week are: \n\n- $10 \u00d7 40 + $12 \u00d7 5 = $400 + $60 = $460.\n\nThe numeric answer is: #### 460.",
+      "extracted_value": 460.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0010",
+      "source_index": 10,
+      "gold_value": 366,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- The number of downloads in the first month is 60.\n- The number of downloads in the second month is 3 times the first month: $ 3 \\times 60 = 180 $.\n- The number of downloads in the third month is 180 minus 30%: $ 180 - 0.3 \\times 180 = 126 $.\n\nThe total number of downloads over the three months is $\\boxed{60 + 180 + 126 = 366}$.",
+      "extracted_value": 366.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0011",
+      "source_index": 11,
+      "gold_value": 694,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The total cost of the pastries is:  \n#### 3 \u00d7 68 + 2 \u00d7 80 + 6 \u00d7 55 = 204 + 160 + 330 = 694.",
+      "extracted_value": 3.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 691.0
+    },
+    {
+      "session_id": "gsm8k-test-0012",
+      "source_index": 12,
+      "gold_value": 13,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Carlos plants the lemon tree for $90. Each year, it grows 7 lemons and sells for $1.5. It costs $3 to water and feed the tree each year. Since he sells 7 lemons each year, he will start earning money after 1 year.\n\n#### <1>",
+      "extracted_value": 1.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 12.0
+    },
+    {
+      "session_id": "gsm8k-test-0013",
+      "source_index": 13,
+      "gold_value": 18,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the total number of vacuum cleaners Melanie had before visiting the orange house.\n\n- She sold a third of her vacuum cleaners at the green house: $ \\frac{1}{3}x $.\n- She sold 2 more vacuum cleaners to the red house: $ \\frac{1}{3}x + 2 $.\n- She sold half of what was left at the orange house: $ \\frac{1}{2} \\left( \\frac{1}{3}x + 2 \\right) $.\n\nThe remaining vacuum cleaners after selling to the red house are:\n$$\n\\frac{1}{3}x + 2 - \\frac{1}{2} \\left( \\frac{1}{3}x + 2 \\right)\n$$\n\nSimplifying:\n$$\n\\frac{1}{6}x + 1\n$$\n\nThis remaining number must be equal to the number of vacuum cleaners she sold at the orange house, which is $ \\frac{1}{2} \\left( \\frac{1}{3}x + 2 \\right) $.\n\nSo:\n$$\n\\frac{1}{6}x + 1 = \\frac{1}{2} \\left( \\frac{1}{3}x + 2 \\right)\n$$\n\nSolving:\n$$\n\\frac{1}{6}x + 1 = \\frac{1}{6}x + 1\n$$\n\nThus, the number of vacuum cleaners Melanie started with is:\n$$\n\\boxed{2}\n$$",
+      "extracted_value": 2.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 16.0
+    },
+    {
+      "session_id": "gsm8k-test-0014",
+      "source_index": 14,
+      "gold_value": 60,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To solve the problem:\n\n- 20% of 20 students enrolled in contemporary dance:  \n  $ 20\\% \\times 20 = 4 $\n\n- 25% of the remaining students (16 students) enrolled in jazz dance:  \n  $ 25\\% \\times 16 = 4 $\n\n- The rest of the students (100% - 20% - 25% = 55%) enrolled in hip-hop dance:  \n  $ 55\\% \\times 20 = 11 $\n\n### Final Answer:  \n#### 11",
+      "extracted_value": 11.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 49.0
+    },
+    {
+      "session_id": "gsm8k-test-0015",
+      "source_index": 15,
+      "gold_value": 125,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The merchant purchases jewelry worth $5,000. Since the market will rise 2.5%, the profit is calculated as:\n\n$$\n\\text{Profit} = \\text{Purchase Price} \\times \\text{Market Increase} = 5000 \\times 0.025 = 125\n$$\n\n#### <125>",
+      "extracted_value": 125.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0016",
+      "source_index": 16,
+      "gold_value": 230,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The distance covered by each train on the first day is 80 miles, and on the second day, it is 150 miles. Therefore, the total distance covered by each train in the two days is:\n\n#### 80 + 150 = 230",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0017",
+      "source_index": 17,
+      "gold_value": 57500,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Jill makes $20 per hour to teach and $30 to be a cheerleading coach.  \n- She works 50 weeks a year, 35 hours a week as a teacher:  \n  $ 35 \\times 50 = 1750 $  \n- She works 15 hours a week as a coach:  \n  $ 15 \\times 50 = 750 $  \n\nTotal annual salary:  \n$ 1750 + 750 = 2500 $  \n\n#### <2500>",
+      "extracted_value": 2500.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 55000.0
+    },
+    {
+      "session_id": "gsm8k-test-0018",
+      "source_index": 18,
+      "gold_value": 7,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Total number of eggs in 4 weeks = 3 \u00d7 28 = 84  \nNumber of dozens = 84 \u00f7 12 = 7\n\n#### 7",
+      "extracted_value": 7.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0019",
+      "source_index": 19,
+      "gold_value": 6,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Marissa walks 4 miles in 1 hour and 2 miles in another hour, totaling 6 miles in 2 hours. The remaining distance is $ 12 - 6 = 6 $ miles. To find the time needed to hike the remaining 6 miles at an average speed of 4 mph, we calculate $ \\frac{6}{4} = 1.5 $ hours.\n\n#### <1.5>",
+      "extracted_value": 1.5,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 4.5
+    },
+    {
+      "session_id": "gsm8k-test-0020",
+      "source_index": 20,
+      "gold_value": 15,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "We start with 10 liters of orange drink that are two-thirds water.  \nThe amount of water in the orange drink is:  \n$$ 10 \\times \\frac{2}{3} = \\frac{20}{3} \\approx 6.67 \\text{ liters} $$\n\nWe add 15 liters of pineapple drink that is three-fifths water.  \nThe amount of water in the pineapple drink is:  \n$$ 15 \\times \\frac{3}{5} = 9 \\text{ liters} $$\n\nAfter adding both drinks, the total volume is:  \n$$ 10 + 15 = 25 \\text{ liters} $$\n\nSince we spill 1 liter of the orange drink, the remaining amount of orange drink is:  \n$$ 10 - 1 = 9 \\text{ liters} $$\n\nThe total volume of the mixture is now 25 liters. The amount of water in the pineapple drink is still 9 liters.  \n$$ \\boxed{9} $$",
+      "extracted_value": 9.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 6.0
+    },
+    {
+      "session_id": "gsm8k-test-0021",
+      "source_index": 21,
+      "gold_value": 14,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let's solve the problem step by step:\n\n1. Raymond was born 6 years before Samantha.\n2. Raymond's son was born 23 years after Raymond's age.\n3. Let $ S $ be the age of Samantha when Raymond's son was born.\n\nSince Raymond was 6 years older than Samantha, and Raymond's son was born 23 years after Raymond's age, we can write:\n\n$$\nS + 6 = 23 + 23\n$$\n\n$$\nS = 23 + 23 - 6 = 40\n$$\n\nSo, Samantha was **40 years old** when Raymond's son was born.\n\n#### <40>",
+      "extracted_value": 40.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 26.0
+    },
+    {
+      "session_id": "gsm8k-test-0022",
+      "source_index": 22,
+      "gold_value": 7,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Billy sold 3 + 2 + 3 = 8 DVDs on Tuesday.  \nThe number of DVDs Billy sold on Tuesday is #### 8.",
+      "extracted_value": 8.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 1.0
+    },
+    {
+      "session_id": "gsm8k-test-0023",
+      "source_index": 23,
+      "gold_value": 8,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The candle melts by 2 centimeters every hour. From 1:00 PM to 5:00 PM is 4 hours. Since it melts by 2 cm every hour, it will be:\n\n$$\n4 \\text{ hours} \\times 2 \\text{ cm/hour} = 8 \\text{ cm}\n$$\n\nThe candle will be 8 cm shorter.\n\n#### <8>",
+      "extracted_value": 8.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0024",
+      "source_index": 24,
+      "gold_value": 26,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To find the original price of the book, we start with the discounted price of $19.50 and recognize that it was 25% off the original price. Let $ x $ be the original price. Since the book was discounted by 25%, the equation is:\n\n$$ 19.50 = x \\times (1 - 0.25) $$\n\nSolving for $ x $:\n\n$$ 19.50 = x \\times 0.75 $$\n\n$$ x = \\frac{19.50}{0.75} = 26 $$\n\nTherefore, the original price of the book is:\n\n#### 26",
+      "extracted_value": 26.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0025",
+      "source_index": 25,
+      "gold_value": 2,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Marie ordered:\n- 1 chicken meal: $12\n- 5 packs of milk: $3 \u00d7 5 = $15\n- 4 apples: $1.50 \u00d7 4 = $6\n\nThe total cost of the chicken meal, milk, and apples is $12 + $15 + $6 = $33.\n\nMarie paid a total of $50, so the cost of the boxes of pizza is $50 - $33 = $17.\n\nEach box of pizza costs $8.50, so the number of boxes is 17.\n\n#### <17>",
+      "extracted_value": 17.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 15.0
+    },
+    {
+      "session_id": "gsm8k-test-0026",
+      "source_index": 26,
+      "gold_value": 243,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Mishka spent $243.00 on all the clothing items. #### 243.00.",
+      "extracted_value": 243.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0027",
+      "source_index": 27,
+      "gold_value": 16,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Cynthia eats 1 serving of ice cream every night.  \nShe buys 15 servings per carton at $4.00 per carton.  \n\nAfter 60 days:  \n- Total servings needed = 60 days \u00d7 1 serving/day = 60 servings.  \n- Total cartons needed = 60 servings \u00f7 15 servings/carton = 4 cartons.  \n- Total cost = 4 cartons \u00d7 $4.00/carton = $16.00.  \n\n#### <16>",
+      "extracted_value": 16.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0028",
+      "source_index": 28,
+      "gold_value": 25,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Henry traveled between his first and second stops **15 miles**. \n\n#### <15>",
+      "extracted_value": 15.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0029",
+      "source_index": 29,
+      "gold_value": 104,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let the cost of the boots be $ x $.  \nThe cost of the two pairs of high heels together is $ x - 5 $.  \nWe are told that one pair of heels costs $33 and the other costs twice as much, so the total cost of the heels is $ 33 + 2 \\times 33 = 99 $.  \n\nSince the total cost of the heels is $ x - 5 $, we solve:\n\n$$\nx - 5 = 99\n$$\n\n$$\nx = 104\n$$\n\nThe cost of the boots is:\n\n$$\n\\boxed{104}\n$$",
+      "extracted_value": 104.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0030",
+      "source_index": 30,
+      "gold_value": 109,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let the ages of Darrell and Allen be $7x$ and $11x$ respectively.  \nWe are told that their total age now is 162:  \n$$\n7x + 11x = 162 \\\\\n18x = 162 \\\\\nx = 9\n$$  \n\nIn 10 years, Allen will be $11x + 10 = 11(9) + 10 = 109$.  \n\n#### <109>",
+      "extracted_value": 109.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0031",
+      "source_index": 31,
+      "gold_value": 80,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- One says: **80** jelly beans  \n- The second says: **60** jelly beans  \n- The third says: **25% more than the first one** (which is $ 25\\% \\times 80 = 20 $)  \n\nSo, the total number of jelly beans guessed is:  \n$ 80 + 60 + 20 = 160 $.\n\nThe average guess is:  \n$ \\frac{160}{3} \\approx 53.33 $.\n\n#### <53.33>",
+      "extracted_value": 53.33,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 26.67
+    },
+    {
+      "session_id": "gsm8k-test-0032",
+      "source_index": 32,
+      "gold_value": 35,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John takes care of 10 dogs, and each dog takes 0.5 hours a day to walk and take care of their business.  \nTo find the total number of hours he spends taking care of dogs in a week, we multiply the number of dogs by the time each dog spends:  \n10 dogs \u00d7 0.5 hours/dog = 5 hours/day.  \nIn a week, this is 5 hours/day \u00d7 7 days = 35 hours.  \n\n#### <35>",
+      "extracted_value": 35.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0033",
+      "source_index": 33,
+      "gold_value": 70,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ represent the number of silver coins. Since there are 30 more gold coins than silver coins, the number of gold coins is $ x + 30 $. \n\nSince Gretchen has 110 coins, the equation is:\n\n$$\nx + 30 = 110\n$$\n\nSolving for $ x $:\n\n$$\nx = 110 - 30 = 80\n$$\n\nThe number of gold coins is $ \\boxed{80} $.",
+      "extracted_value": 80.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0034",
+      "source_index": 34,
+      "gold_value": 23,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ R = 40 $ be the number of jewels Raymond has.  \n- Aaron has 5 more jewels than half of Raymond's jewels:  \n  $ A = \\frac{1}{2}R + 5 = \\frac{1}{2}(40) + 5 = 20 + 5 = 25 $  \n- Siobhan has 2 fewer jewels than Aaron:  \n  $ S = A - 2 = 25 - 2 = 23 $  \n\nThus, the number of jewels Siobhan has is:  \n#### $ \\boxed{23} $",
+      "extracted_value": 23.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0035",
+      "source_index": 35,
+      "gold_value": 9,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Mike scores 4 points in the first 20 minutes and 25% more points in the second 20 minutes.  \n25% of 4 points is $ 4 \\times 0.25 = 1 $, so he scores an additional 1 point.  \nTotal points in the second 20 minutes: $ 4 + 1 = 5 $.  \nTotal points in 40 minutes: $ 4 + 5 = 9 $.\n\n#### 9.",
+      "extracted_value": 9.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0036",
+      "source_index": 36,
+      "gold_value": 75,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Terry eats 2 yogurts a day, and they are currently on sale at 4 yogurts for $5.00.  \nTo find how much Terry spends on yogurt over 30 days, we can calculate:  \n$$\n\\frac{2 \\text{ yogurts}}{4 \\text{ yogurts per } \\$5.00} = \\frac{2}{4} = 0.5 \\text{ dollars}\n$$  \n$$\n0.5 \\text{ dollars} \\times 30 \\text{ days} = 15 \\text{ dollars}\n$$  \n\n#### <15>",
+      "extracted_value": 15.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 60.0
+    },
+    {
+      "session_id": "gsm8k-test-0037",
+      "source_index": 37,
+      "gold_value": 2,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John sells all 13 lego sets for $15 each, earning $15 \u00d7 13 = $195. He uses this money to buy 8 video games for $20 each, spending $20 \u00d7 8 = $160. He has $5 left. Therefore, the number of lego sets he still has is 13 - 8 = 5.\n\n#### <5>",
+      "extracted_value": 5.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 3.0
+    },
+    {
+      "session_id": "gsm8k-test-0038",
+      "source_index": 38,
+      "gold_value": 10,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John runs 60 miles a week and 3 days a week. He runs 3 hours on the first day and half as much on the other two days. \n\n- First day: 3 hours\n- Other two days: 3 / 2 = 1.5 hours each\n\nTotal running time per week: 3 + 1.5 + 1.5 = 6 hours\n\nSince he runs 60 miles a week, the number of days he runs is:\n\n#### 60 / 6 = 10 days.",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0039",
+      "source_index": 39,
+      "gold_value": 18,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let $ x $ be the speed at which Dana can run.  \nSince she can run four times faster than she can walk, her walking speed is $ \\frac{x}{4} $.  \nShe can skip at a speed that is half as fast as she can run, so her skipping speed is $ \\frac{x}{2} $.  \n\nShe can skip at 3 miles per hour, so her skipping speed is 3 mph.  \nShe spends one-third of the time running and two-thirds of the time walking.  \n\nIn 6 hours, she runs for $ \\frac{2}{3} \\times 6 = 4 $ hours and walks for $ \\frac{1}{3} \\times 6 = 2 $ hours.  \n\nHer total distance is:  \n- Running: $ 4 \\times x $  \n- Walking: $ 2 \\times \\frac{x}{4} = \\frac{x}{2} $  \n\nTotal distance:  \n$ 4x + \\frac{x}{2} = \\frac{9x}{2} $  \n\nSince she skips at 3 mph, her total distance is also:  \n$ 6 \\times 3 = 18 $ miles  \n\nThus, $ \\frac{9x}{2} = 18 $, so $ x = 4 $.  \n\nThe answer is:  \n#### $ \\boxed{4} $",
+      "extracted_value": 4.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 14.0
+    },
+    {
+      "session_id": "gsm8k-test-0040",
+      "source_index": 40,
+      "gold_value": 8,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the age of Suzy\u2019s iPhone.  \nWe are told Suzy\u2019s iPhone is 1 year old, so $ x = 1 $.  \n\nBen's iPhone is two times older than Suzy's, so Ben's age is $ 2 \\times 1 = 2 $.  \n\nBrandon's iPhone is four times as old as Ben's, so Brandon's age is $ 4 \\times 2 = 8 $.  \n\nThus, the final answer is:  \n#### 8",
+      "extracted_value": 8.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0041",
+      "source_index": 41,
+      "gold_value": 200,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Polly could throw the gold javelin 400 feet when not holding the gemstone, and 3 times farther when holding the gemstone. Therefore, the answer is:\n\n#### 1200.",
+      "extracted_value": 1200.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 1000.0
+    },
+    {
+      "session_id": "gsm8k-test-0042",
+      "source_index": 42,
+      "gold_value": 26,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Each pie is cut into 8 pieces, so 5 pies = 5 \u00d7 8 = 40 pieces. After the guests took and ate their pieces, 14 pieces remained. Therefore, the number of pieces taken by the guests is 40 - 14 = 26.\n\n#### <26>",
+      "extracted_value": 26.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0043",
+      "source_index": 43,
+      "gold_value": 48,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "1. A 300g bag has 5 servings, so each serving is $ \\frac{300}{5} = 60 $ grams.\n2. The total calories from the 300g bag is $ 250 \\times 5 = 1250 $ calories.\n3. The daily calorie target is 2000 calories, and you have already consumed 1800 calories.\n4. The remaining calories to consume are $ 2000 - 1800 = 200 $ calories.\n\n#### <number>",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0044",
+      "source_index": 44,
+      "gold_value": 20,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To solve the problem, we need to calculate the net profit by subtracting the total cost of supplies from the total revenue generated from selling candles.\n\n- Cost of supplies: $10.00\n- Revenue from selling 20 candles: $2.00 \u00d7 20 = $40.00\n- Net profit: $40.00 - $10.00 = $30.00\n\n#### 30.00",
+      "extracted_value": 30.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0045",
+      "source_index": 45,
+      "gold_value": 104,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Meredith wrote 5 articles on Monday.  \nOn Tuesday, she wrote $ \\frac{2}{5} \\times 5 = 2 $ articles.  \n\nOn Wednesday, she wrote $ 2 \\times 2 = 4 $ articles.  \n\nTotal articles: $ 5 + 2 + 4 = 11 $ articles.  \n\nTotal hours: $ 11 \\times 4 = 44 $ hours.  \n\n#### <44>",
+      "extracted_value": 44.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 60.0
+    },
+    {
+      "session_id": "gsm8k-test-0046",
+      "source_index": 46,
+      "gold_value": 163,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the number of Post-it notes in the package that Candice purchased.\n\nAt work, she placed 1 Post-it note on each of 220 cups, so she used $ 220 $ Post-it notes.\n\nAt the store, she purchased a package of Post-it notes, which we'll call $ x $.\n\nSince she had 23 Post-it notes remaining overall, the total number of Post-it notes she had before leaving the store is:\n\n$$ 23 + 220 + x = 80 $$\n\nSolving for $ x $:\n\n$$ x = 80 - 220 - 23 = -163 $$\n\nHowever, since the number of Post-it notes cannot be negative, there must be a mistake in the setup. Let's double-check:\n\n- She started with 80 post-it notes.\n- She used 220 post-it notes at work.\n- She had 23 post-it notes remaining.\n\nSo the total number of post-it notes she had before leaving the store is:\n\n$$ 80 - 220 - 23 = -163 $$\n\nThis is not possible, so the problem must have a different setup.\n\nLet\u2019s assume the correct setup is:\n\n- She started with 80 post-it notes.\n- She used 220 post-it notes at work.\n- She had 23 post-it notes remaining.\n\nSo the total number of post-it notes she had before leaving the store is:\n\n$$ 80 - 220 - 23 = -163 $$\n\nThis is not possible, so the problem must have a different setup.\n\nLet\u2019s assume the correct setup is:\n\n- She started with 80 post-it notes.\n- She used 220 post-it notes at work.\n- She had 23 post-it notes remaining.\n\nSo the total number of post-it notes she had before leaving the store is:\n\n$$ 80 - 220 - 23 = -163 $$\n\nThis is not possible, so the problem must have a different setup.\n\nLet\u2019s assume the correct setup is:\n\n- She started with 80 post-it notes.\n- She used 220 post-it notes at work.\n- She had 23 post-it notes remaining.\n\nSo the total number of post-it notes she had before leaving the store is:\n\n$$ 80 - 220 -",
+      "extracted_value": 220.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 57.0
+    },
+    {
+      "session_id": "gsm8k-test-0047",
+      "source_index": 47,
+      "gold_value": 800,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John buys twice as many red ties as blue ties.  \nThe cost of blue ties is $40.  \n\nThe number of blue ties John bought is:  \n$200 \u00f7 $40 = 5.\n\nThe cost of red ties is:  \n$40 \u00d7 1.5 = $60.\n\nThe total amount he spent on ties is:  \n$200 + $60 = $260.\n\n#### <260>",
+      "extracted_value": 260.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 540.0
+    },
+    {
+      "session_id": "gsm8k-test-0048",
+      "source_index": 48,
+      "gold_value": 8,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Tracy used a piece of wire 4 feet long, which is 48 inches. The wire was cut into pieces of 6 inches each. Since 48 divided by 6 is 8, Tracy obtained 8 pieces.\n\n#### <8>",
+      "extracted_value": 8.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0049",
+      "source_index": 49,
+      "gold_value": 30,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To find the total number of unoccupied units in the building, we first calculate the total number of units in the building and then subtract the number of occupied units.\n\n- Total number of units in the building: $ 15 \\text{ floors} \\times 8 \\text{ units per floor} = 120 \\text{ units} $\n- Number of occupied units: $ \\frac{3}{4} \\times 120 = 90 \\text{ units} $\n\nSo, the total number of unoccupied units is:\n$$ 120 - 90 = 30 $$\n\n#### <30>",
+      "extracted_value": 30.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0050",
+      "source_index": 50,
+      "gold_value": 294,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Lloyd's chickens produce 252 eggs per day, and he sells them for $2 per dozen. In a week, there are 7 days. So, the total number of eggs produced in a week is:\n\n$$\n252 \\text{ eggs/day} \\times 7 \\text{ days} = 1764 \\text{ eggs}\n$$\n\nSince each dozen contains 12 eggs, the number of dozens of eggs produced in a week is:\n\n$$\n\\frac{1764 \\text{ eggs}}{12 \\text{ eggs/dozen}} = 147 \\text{ dozens}\n$$\n\nLloyd makes:\n\n$$\n147 \\text{ dozens} \\times 2 \\text{ dollars/dozen} = 294 \\text{ dollars}\n$$\n\n#### <294>",
+      "extracted_value": 294.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0051",
+      "source_index": 51,
+      "gold_value": 5,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Tom traveled for 3 hours at 10 mph, then returned at 6 mph. The time he took to return is $ \\frac{30}{6} = 5 $ hours.\n\n#### <5>",
+      "extracted_value": 5.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0052",
+      "source_index": 52,
+      "gold_value": 15,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Uriah's comic books weigh $ \\frac{1}{4} $ pound each. Since there are 15 pounds in total, the number of comic books is $ \\frac{15}{\\frac{1}{4}} = 60 $. \n\nHe removes 30 comic books, so the number of toys he needs to remove is $ \\frac{15}{60} = 0.25 $. \n\nThe numeric answer is: #### 0.25.",
+      "extracted_value": 0.25,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 14.75
+    },
+    {
+      "session_id": "gsm8k-test-0053",
+      "source_index": 53,
+      "gold_value": 40,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "On Thursday, the mechanic repairs 6 truck tires at $60 each and 4 car tires at $40 each.  \nTotal revenue on Thursday:  \n$60 \u00d7 6 + $40 \u00d7 4 = 360 + 160 = 520.\n\nOn Friday, the mechanic repairs 12 car tires at $40 each.  \nTotal revenue on Friday:  \n$40 \u00d7 12 = 480.\n\nThe difference is:  \n$520 - $480 = $40.\n\n#### <40>",
+      "extracted_value": 40.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0054",
+      "source_index": 54,
+      "gold_value": 40,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the number of kittens that Patchy had. Since Patchy has thrice the number of adopted kittens, we have:\n\n$$\nx = 3 \\times 12 = 36\n$$\n\nThe Doubtfire family now has 7 kittens adopted plus 36 kittens that Patchy had. So the total number of kittens is:\n\n$$\n7 + 36 = 43\n$$\n\nThus, the number of kittens the Doubtfire family now has is:\n\n$$\n\\boxed{43}\n$$",
+      "extracted_value": 43.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 3.0
+    },
+    {
+      "session_id": "gsm8k-test-0055",
+      "source_index": 55,
+      "gold_value": 14,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Jean starts with 30 lollipops. She eats 2, so she has $ 30 - 2 = 28 $ lollipops left. With the remaining 28 lollipops, she packages 2 in one bag. Therefore, the number of bags she can fill is $ 28 \\div 2 = 14 $.\n\n#### <14>",
+      "extracted_value": 14.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0056",
+      "source_index": 56,
+      "gold_value": 3,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Peter always gets a ticket for $7 and popcorn for $7. The total cost is $14. He has $42 for the week. He can go to the movies **4 times**. \n\n#### <4>",
+      "extracted_value": 4.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 1.0
+    },
+    {
+      "session_id": "gsm8k-test-0057",
+      "source_index": 57,
+      "gold_value": 83,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The combined weight of the driver and the empty truck is 3755 pounds. The boxes weigh 15 pounds each. The total weight of the boxes is:\n\n$$\n\\frac{3755}{15} = 250.33\n$$\n\nSo, the maximum number of boxes that can be loaded onto the truck is approximately 250.\n\n#### <250>",
+      "extracted_value": 250.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 167.0
+    },
+    {
+      "session_id": "gsm8k-test-0058",
+      "source_index": 58,
+      "gold_value": 57,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The final price of Stephen's groceries after all fees is $40.00 + $3.00 + $4.00 = $47.00. \n\n#### <47>",
+      "extracted_value": 47.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0059",
+      "source_index": 59,
+      "gold_value": 187,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The total number of raspberries is the sum of the fruit in the clusters and the fruit scattered across the bush. \n\n$$\n6 \\text{ clusters} \\times 20 \\text{ fruits per cluster} + 67 \\text{ individual fruits} = 120 + 67 = 187\n$$\n\nThe answer is: #### 187.",
+      "extracted_value": 187.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0060",
+      "source_index": 60,
+      "gold_value": 17,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The basket contains 25 oranges. Among them, 1 is bad, 20% are unripe, and 2 are sour. The rest are good.  \nTo find the number of good oranges:  \n25 - 1 - 5 - 2 = 18.  \n\nThe answer is: #### 18.",
+      "extracted_value": 18.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 1.0
+    },
+    {
+      "session_id": "gsm8k-test-0061",
+      "source_index": 61,
+      "gold_value": 1430,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- The cost of the material is $500.\n- The cost of the jeweler is $800.\n- The cost of the insurance is 10% of the total cost, which is $500 + $800 = $1300.\n- The insurance cost is 10% of $1300, which is $130.\n\nJanet paid $1300.\n\n#### <1300>",
+      "extracted_value": 1300.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 130.0
+    },
+    {
+      "session_id": "gsm8k-test-0062",
+      "source_index": 62,
+      "gold_value": 25000,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "If Marcy quits after 30 years, then she has worked for 10 years. After 20 years, she becomes entitled to 5% of the pension value. Therefore, her annual pension after 10 years is:\n\n#### 50,000",
+      "extracted_value": 50000.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 25000.0
+    },
+    {
+      "session_id": "gsm8k-test-0063",
+      "source_index": 63,
+      "gold_value": 1596,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "1. The streaming service charges $140 per month.\n2. For the first half of the year, which is 6 months, the total cost is $140 \u00d7 6 = $840.\n3. For the second half of the year, which is 6 months, the total cost is $840 \u00d7 (1 - 0.10) = $756.\n4. The total amount paid for the streaming service by the end of the year is $840 + $756 = $1596.\n\n#### <1596>",
+      "extracted_value": 1596.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0064",
+      "source_index": 64,
+      "gold_value": 300,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "We are given that Sophia's car has a 12-gallon tank and she needs 4 gallons to fill it up again. She has traveled 100 miles and filled her tank with 4 gallons. To find how many miles she can drive on a single tank, we divide the distance by the amount of gas she used:\n\n$$\n\\frac{100 \\text{ miles}}{4 \\text{ gallons}} = 25 \\text{ miles per gallon}\n$$\n\n#### <25>",
+      "extracted_value": 25.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 275.0
+    },
+    {
+      "session_id": "gsm8k-test-0065",
+      "source_index": 65,
+      "gold_value": 36,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Jim spends 2 hours watching TV and reads for half as long, which is $ \\frac{1}{2} \\times 2 = 1 $ hour. He reads this 3 times a week, so the total time he spends on TV and reading in 4 weeks is $ 2 + 1 + 1 + 1 + 1 = 6 $ hours.\n\n#### <6>",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 30.0
+    },
+    {
+      "session_id": "gsm8k-test-0066",
+      "source_index": 66,
+      "gold_value": 48,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Each school sent **1 coach** and **5 players** on each team. Since there are **4 schools**, the total number of people sent by all schools is:\n\n#### <1 * 4 (coaches) + 5 * 4 (players) = 12>",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0067",
+      "source_index": 67,
+      "gold_value": 595,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "We are given:\n- Number of diamonds = 175\n- Number of rubies = 175 - 35 = 140\n- Number of emeralds = 2 \u00d7 140 = 280\n\nTotal number of gems = 175 + 140 + 280 = 600\n\nThe number of gems is **600**.\n\n#### <600>",
+      "extracted_value": 600.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 5.0
+    },
+    {
+      "session_id": "gsm8k-test-0068",
+      "source_index": 68,
+      "gold_value": 36,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ g $ be the number of girls and $ t $ be the number of teachers. According to the problem:\n\n- There are 60 girls.\n- There are 5 students to every teacher.\n\nLet\u2019s find the number of teachers:\n\n$$\nt = \\frac{60}{5} = 12\n$$\n\nThus, the answer is:\n\n$$\n\\boxed{12}\n$$",
+      "extracted_value": 12.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 24.0
+    },
+    {
+      "session_id": "gsm8k-test-0069",
+      "source_index": 69,
+      "gold_value": 60,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Bailey receives a weekly allowance of $5 for 8 weeks, totaling $40. If she ends up with $100 at the end of 8 weeks, she must have started with $100 - $40 = $60.  \n\n#### <60>",
+      "extracted_value": 60.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0070",
+      "source_index": 70,
+      "gold_value": 7425,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Judy teaches 5 dance classes on weekdays and 8 classes on Saturday, so the total number of classes is $5 + 8 = 13$. \n\nEach class has 15 students, and she charges $15.00 per student. Therefore, the total amount of money Judy makes in a week is $13 \\times 15 \\times 15 = 2925$. \n\n#### <2925>",
+      "extracted_value": 2925.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 4500.0
+    },
+    {
+      "session_id": "gsm8k-test-0071",
+      "source_index": 71,
+      "gold_value": 60,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The first recipe has 20 instructions, and the second recipe has twice as many instructions as the first one, so it has $2 \\times 20 = 40$ instructions. Therefore, Kelian has to read 40 instructions to prepare the two dishes.\n\n#### <40>",
+      "extracted_value": 40.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 20.0
+    },
+    {
+      "session_id": "gsm8k-test-0072",
+      "source_index": 72,
+      "gold_value": 221,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Tommy sells 43 brownies at $3 each:  \n$43 \u00d7 $3 = $129.  \n\nTommy sells 23 slices of cheesecake at $4 each:  \n$23 \u00d7 $4 = $92.  \n\nTotal money raised:  \n$129 + $92 = $221.  \n\nThe answer is:  \n#### 221.",
+      "extracted_value": 221.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0073",
+      "source_index": 73,
+      "gold_value": 255,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Shiela bought five cell phones for $150 each, so the total cost is $150 \u00d7 5 = $750. A 2% interest will be charged for each unit, so the interest for one unit is $150 \u00d7 2% = $3. The total interest over 3 months will be $3 \u00d7 5 = $15. Therefore, the total amount paid will be $750 + $15 = $765. The amount paid each month is $765 \u00f7 3 = $255.\n\n#### <255>",
+      "extracted_value": 255.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0074",
+      "source_index": 74,
+      "gold_value": 88,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Artie rounds all prices to the nearest dollar.  \n- Marigolds: $2.74 \u2192 $3  \n- Petunias: $1.87 \u2192 $2  \n- Begonias: $2.12 \u2192 $2  \n\nHe sells:  \n- 12 pots of marigolds: $3 \u00d7 12 = $36  \n- 9 pots of petunias: $2 \u00d7 9 = $18  \n- 17 pots of begonias: $2 \u00d7 17 = $34  \n\nTotal amount: $36 + $18 + $34 = $98  \n\nThe answer is: #### 98.",
+      "extracted_value": 98.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0075",
+      "source_index": 75,
+      "gold_value": 60,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Since each level of a sandcastle has half the square footage as the level below it, the levels follow a geometric progression:\n\n- Level 1: $ x $\n- Level 2: $ \\frac{1}{2}x $\n- Level 3: $ \\frac{1}{4}x $\n- Level 4: $ \\frac{1}{8}x $\n\nWe are told that the top level has a square footage of 16. So:\n\n$$\n\\frac{1}{8}x = 16\n$$\n\nSolving for $ x $:\n\n$$\nx = 128\n$$\n\nThus, the average square footage of a level is:\n\n#### $ \\frac{15}{32} \\times 128 = 60 $",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0076",
+      "source_index": 76,
+      "gold_value": 5,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Cecilia gives the puppy 1 cup of dog food every day for the first 180 days, and 2 cups of dog food every day for the remaining 180 days.  \nThe total number of cups of dog food is:  \n180 + 180 = 360.  \nThe number of bags of dog food is:  \n360 / 110 = 3.27.  \n\nSince the number of bags must be a whole number, we round down to:  \n#### 3.",
+      "extracted_value": 3.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 2.0
+    },
+    {
+      "session_id": "gsm8k-test-0077",
+      "source_index": 77,
+      "gold_value": 100,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "#### 0",
+      "extracted_value": 0.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 100.0
+    },
+    {
+      "session_id": "gsm8k-test-0078",
+      "source_index": 78,
+      "gold_value": 6,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To find out how much money Vincent saves by buying 18 flowers at the better price, we need to calculate the total cost of buying 18 flowers at the better price (packages of 3) and subtract it from the total cost at the worse price (packages of 2).\n\n1. Cost of 18 flowers at the better price (packages of 3): $2.50 \u00d7 6 = $15\n2. Cost of 18 flowers at the worse price (packages of 2): $1 \u00d7 9 = $9\n3. Savings: $15 - $9 = $6\n\n#### <6>",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0079",
+      "source_index": 79,
+      "gold_value": 70,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "- The groomer costs $100.\n- The groomer offers a 30% discount for being a new customer.\n- The discount amount is 30% of $100.\n\n$$\n\\text{Discount} = 100 \\times 0.30 = 30\n$$\n\n#### <30>",
+      "extracted_value": 30.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 40.0
+    },
+    {
+      "session_id": "gsm8k-test-0080",
+      "source_index": 80,
+      "gold_value": 10,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The total amount of water is 24 liters. Each girl got $ \\frac{1}{6} $ of the total, so the amount each girl got is $ \\frac{1}{6} \\times 24 = 4 $ liters. The boy got 6 liters of water. \n\nThe total amount of water taken by the two girls and the boy is $ 4 + 4 + 6 = 14 $ liters. \n\nThe amount of water left is $ 24 - 14 = 10 $ liters.\n\n#### <10>",
+      "extracted_value": 10.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0081",
+      "source_index": 81,
+      "gold_value": 17,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- Charlie initially had 10 stickers.\n- He bought 21 stickers, so he now has $10 + 21 = 31$ stickers.\n- He gave 9 stickers to his sister, so he now has $31 - 9 = 22$ stickers.\n- He used 28 stickers to decorate the greeting card, so he now has $22 - 28 = -6$ stickers.\n\nThe final number of stickers Charlie has is:  \n#### <number> -6.",
+      "extracted_value": -6.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 23.0
+    },
+    {
+      "session_id": "gsm8k-test-0082",
+      "source_index": 82,
+      "gold_value": 623,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Grace weighs 125 pounds. Alex weighs 2 pounds less than 4 times what Grace weighs.  \nSo, Alex's weight is $ 4 \\times 125 - 2 = 500 - 2 = 498 $ pounds.  \n\nTheir combined weights are $ 125 + 498 = 623 $ pounds.  \n\n#### <623>",
+      "extracted_value": 623.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0083",
+      "source_index": 83,
+      "gold_value": 600,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Each rose bush has 25 roses, and there are 3 rose bushes. So, the total number of roses is $ 3 \\times 25 = 75 $. Each rose has 8 thorns, so the total number of thorns is $ 75 \\times 8 = 600 $. \n\nThe answer is: #### 600.",
+      "extracted_value": 600.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0084",
+      "source_index": 84,
+      "gold_value": 15,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ represent the number of games lost. Since the team won 8 more games than they lost, the number of games won is $ x + 8 $. The total number of games played is 22, so we can set up the equation:\n\n$$\nx + 8 + x = 22\n$$\n\nSolving for $ x $:\n\n$$\n2x + 8 = 22\n$$\n$$\n2x = 14\n$$\n$$\nx = 7\n$$\n\nThe number of games won is $ x + 8 = 7 + 8 = 15 $.\n\n#### 15",
+      "extracted_value": 15.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0085",
+      "source_index": 85,
+      "gold_value": 44,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Gene has been on 11 years of vacation, and he has four vacations a year. Therefore, the number of quilt blocks he has is:\n\n#### 11",
+      "extracted_value": 11.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 33.0
+    },
+    {
+      "session_id": "gsm8k-test-0086",
+      "source_index": 86,
+      "gold_value": 22,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- First time: 4 times.\n- Second time: 4 \u00d7 3 = 12 times.\n- Third time: 12 \u00f7 2 = 6 times.\n\nTotal: 4 + 12 + 6 = 22 times.\n\nThus, the answer is: #### 22.",
+      "extracted_value": 22.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0087",
+      "source_index": 87,
+      "gold_value": 9360,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Sylvie's salary increases by 10% every year for 5 years. The initial salary is $600.\n\n- After 1 year: $660\n- After 2 years: $726\n- After 3 years: $800.60\n\nSylvie's annual salary after 3 years of service is $800.60.\n\n#### <number> 800.60",
+      "extracted_value": 800.6,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 8559.4
+    },
+    {
+      "session_id": "gsm8k-test-0088",
+      "source_index": 88,
+      "gold_value": 8000,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let $ x $ be the number of copies sold by Harald. Since Marilyn's first record sold 10 times as many copies as Harald's, the number of copies sold by Marilyn is $ 10x $. Together, they sold 88,000 copies, so:\n\n$$\nx + 10x = 88,000\n$$\n\nSolving for $ x $:\n\n$$\n11x = 88,000\n$$\n\n$$\nx = \\frac{88,000}{11} = 8,000\n$$\n\nThe answer is: #### 8000.",
+      "extracted_value": 8000.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0089",
+      "source_index": 89,
+      "gold_value": 24,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Christina needs $0.75 \\times 16 = 12$ gift bags.  \nChristina will spend $12 \\times 2 = 24$ dollars.  \n#### <24>",
+      "extracted_value": 24.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0090",
+      "source_index": 90,
+      "gold_value": 225,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the weight of potato salad an adult dinosaur eats.  \nWe know that an adult dinosaur will eat 10 lbs of potato salad.  \nIf there will be 20 adults and 5 children at the picnic, the total weight of potato salad needed is:\n\n$$\n20 \\times 10 + 5 \\times 5 = 200 + 25 = 225\n$$\n\n$$\n\\boxed{225}\n$$",
+      "extracted_value": 225.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0091",
+      "source_index": 91,
+      "gold_value": 28,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let $ x $ be the number of pets Marcia has. Then, Jan has $ 3x $ pets. Since Marcia has two more pets than Cindy, Cindy has $ x - 2 $ pets. We are told that Cindy has 4 pets.\n\nSo, $ x - 2 = 4 $\n\nSolving for $ x $:\n\n$$\nx = 4 + 2 \\\\\nx = 6\n$$\n\nThus, Marcia has $ 6 $ pets, Jan has $ 3 \\times 6 = 18 $ pets, and Cindy has 4 pets.\n\nThe total number of pets is:\n\n$$\n6 + 18 + 4 = 28\n$$\n\n#### <28>",
+      "extracted_value": 28.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0092",
+      "source_index": 92,
+      "gold_value": 4,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let's solve the problem step by step:\n\n- Let $ A $ be the age of Amy.\n- Let $ J $ be the age of Jackson.\n- Let $ C $ be the age of Corey.\n\nWe are given the following relationships:\n\n1. $ A = J + 5 $ (Amy is 5 years older than Jackson)\n2. $ A = C - 2 $ (Amy is 2 years younger than Corey)\n3. James is 10 and is 1 year younger than Corey, so $ C = 10 + 1 = 11 $\n\nNow substitute $ C = 11 $ into the equation $ A = C - 2 $:\n\n$$\nA = 11 - 2 = 9\n$$\n\nNow substitute $ A = 9 $ into the equation $ A = J + 5 $:\n\n$$\n9 = J + 5\n$$\n\nSolve for $ J $:\n\n$$\nJ = 9 - 5 = 4\n$$\n\nThus, the answer is:\n\n#### 4",
+      "extracted_value": 4.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0093",
+      "source_index": 93,
+      "gold_value": 36,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let\u2019s solve the problem step by step:\n\n1. Let $ v $ be Gerald's initial speed in meters per second.\n2. Lee's initial speed is $ v - 2 $, because he runs 2 seconds faster than Gerald.\n3. After Gerald changes his diet, his speed increases by 10%, so his new speed is $ v \\times 1.1 $.\n\nWe are told that Lee runs the 400-meter hurdles in 38 seconds. Therefore, his initial speed is:\n\n$$\nv - 2 = 38 \\Rightarrow v = 40\n$$\n\nAfter the diet change, Gerald's speed is:\n\n$$\n1.1 \\times 40 = 44\n$$\n\nSo, Gerald's speed after his diet is:\n\n#### 44",
+      "extracted_value": 44.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 8.0
+    },
+    {
+      "session_id": "gsm8k-test-0094",
+      "source_index": 94,
+      "gold_value": 348,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let the number of cats be $ c $, and the number of dogs be $ d $.  \nWe are told that the number of rabbits pets is twelve less than the combined number of pet dogs and cats.  \nSo, $ r = c + 12 $, where $ r $ is the number of rabbits pets.  \n\nWe are also told that there are two cats for every dog, so $ c = 2d $.  \nWe are told that the number of dogs is 60, so $ d = 60 $.  \n\nSubstituting into the equation for the number of cats:  \n$ c = 2 \\times 60 = 120 $.  \n\nNow, the number of rabbits pets is twelve less than the combined number of pet dogs and cats:  \n$ r = c + 12 = 120 + 12 = 132 $.  \n\nThus, the number of pets in total is $ \\boxed{132} $.",
+      "extracted_value": 132.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 216.0
+    },
+    {
+      "session_id": "gsm8k-test-0095",
+      "source_index": 95,
+      "gold_value": 40,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "We are given that out of 200 Grade 5 students, $ \\frac{2}{5} $ are boys and $ \\frac{2}{3} $ of the girls are in the Girl Scouts. Let's solve the problem step by step:\n\n1. The number of boys is $ \\frac{2}{5} $ of 200:\n   $$\n   \\frac{2}{5} \\times 200 = 80\n   $$\n2. The number of girls is $ 200 - 80 = 120 $.\n3. The number of girls in the Girl Scouts is $ \\frac{2}{3} $ of 120:\n   $$\n   \\frac{2}{3} \\times 120 = 80\n   $$\n\nThus, the number of girls not in the Girl Scouts is:\n$$\n\\boxed{40}\n$$",
+      "extracted_value": 40.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0096",
+      "source_index": 96,
+      "gold_value": 3,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Harry slept 9 hours. James slept $ \\frac{2}{3} $ of what Harry slept, which is $ \\frac{2}{3} \\times 9 = 6 $ hours. \n\nThe difference in hours between Harry and James is:\n\n$$\n9 - 6 = 3\n$$\n\nTherefore, Harry slept 3 more hours than James.\n\n#### 3",
+      "extracted_value": 3.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0097",
+      "source_index": 97,
+      "gold_value": 12,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Each 16 ounce can of tomatoes contains 3 tomatoes, and the sauce loses half its volume. The last batch of sauce made 32 ounces. Since the sauce loses half its volume, the original volume of tomatoes must be 32 ounces \u00d7 2 = 64 ounces. Therefore, the number of tomatoes used is 64 \u00d7 3 = 192.\n\nThus, the answer is: #### 192.",
+      "extracted_value": 192.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 180.0
+    },
+    {
+      "session_id": "gsm8k-test-0098",
+      "source_index": 98,
+      "gold_value": 5,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "$$\n\\boxed{25}\n$$",
+      "extracted_value": 25.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 20.0
+    },
+    {
+      "session_id": "gsm8k-test-0099",
+      "source_index": 99,
+      "gold_value": 58,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Mary received 18 new potted plants and already has 2 potted plants on each of the 40 ledges. She gives 1 potted plant from each ledge to her friends and family.\n\nTotal plants she had before receiving the new ones:  \n18 + (2 \u00d7 40) = 18 + 80 = 98\n\nShe gives 40 potted plants to her friends and family.\n\nMary will remain with:  \n98 - 40 = 58\n\n#### <58>",
+      "extracted_value": 58.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0100",
+      "source_index": 100,
+      "gold_value": 175,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let the number of times the fourth friend pressed on the doorbell be $ x $.  \nThen, the third friend pressed on the doorbell $ 10x $ times.  \nThe second friend pressed on the doorbell $ \\frac{5}{4}x $ times.  \nThe first friend pressed on the doorbell 20 times.  \n\nWe are told that the fourth friend pressed on the doorbell 60 times. So:\n\n$$ x = 60 $$\n\nThe second friend pressed on the doorbell $ \\frac{5}{4}x = \\frac{5}{4} \\times 60 = 75 $ times.\n\nTherefore, the total number of doorbell rings made is:\n\n$$ 20 + 75 + 10x = 20 + 75 + 60 = 155 $$\n\n#### <155>",
+      "extracted_value": 155.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 20.0
+    },
+    {
+      "session_id": "gsm8k-test-0101",
+      "source_index": 101,
+      "gold_value": 6,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Solo has to read:\n- 4 pages from Science\n- 20 pages from Social Studies\n- 7 pages from History\n- 8 pages from Geography\n\nHe read 15 pages on Monday. \n\nIf he has 4 more days to complete all his reading, the total number of pages he needs to read is:\n$$ 4 + 20 + 7 + 8 + 15 = 54 $$\n\nTo find the average number of pages he needs to read per day:\n$$ \\frac{54}{4} = 13.5 $$\n\nTherefore, the average number of pages Solo needs to read in one day is:\n#### 13.5.",
+      "extracted_value": 13.5,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 7.5
+    },
+    {
+      "session_id": "gsm8k-test-0102",
+      "source_index": 102,
+      "gold_value": 26,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John drinks one glass of water every weekday and one glass of water on the weekend. Therefore, the answer is:\n\n#### 2.",
+      "extracted_value": 2.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 24.0
+    },
+    {
+      "session_id": "gsm8k-test-0103",
+      "source_index": 103,
+      "gold_value": 140,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The fog bank covers 3 miles in 10 minutes. To cover the entire city, which is 42 miles across, we need to cover 42 miles in 10 minutes per 3 miles. The number of intervals required is:\n\n$$\n\\frac{42 \\text{ miles}}{3 \\text{ miles per interval}} = 14 \\text{ intervals}\n$$\n\nThus, the answer is: #### 140.",
+      "extracted_value": 140.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0104",
+      "source_index": 104,
+      "gold_value": 500,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Poppy places $ \\frac{1}{4} \\times 1000 = 250 $ pieces.  \nHer mom places $ \\frac{1}{3} \\times (1000 - 250) = \\frac{1}{3} \\times 750 = 250 $ pieces.  \n\nThe remaining pieces are $ 1000 - 250 - 250 = 500 $.  \n\n#### <500>",
+      "extracted_value": 500.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0105",
+      "source_index": 105,
+      "gold_value": 20,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Since Cody eats three times as many cookies as Amir, and we are told that Amir eats 5 cookies, we can calculate the number of cookies Cody eats as $ 3 \\times 5 = 15 $. \n\nTherefore, the total number of cookies both of them eat together is:\n\n#### <number>15",
+      "extracted_value": 15.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 5.0
+    },
+    {
+      "session_id": "gsm8k-test-0106",
+      "source_index": 106,
+      "gold_value": 72,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To find the total inner volume of all 3 boxes, we calculate the volume of one box and multiply it by 3.\n\nVolume of one box = Base area \u00d7 height = 30 \u00d7 4 = 120 cubic inches\n\nTotal inner volume = 120 \u00d7 3 = 360 cubic inches.\n\n#### 360",
+      "extracted_value": 360.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 288.0
+    },
+    {
+      "session_id": "gsm8k-test-0107",
+      "source_index": 107,
+      "gold_value": 3,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To find the number of 30-minute episodes Frankie watched on Wednesday, we add the hours he watched on Wednesday and Thursday:\n\n- Wednesday: 1 hour (1 episode)\n- Thursday: 1 hour (1 episode) + 30 minutes (1 episode) = 1.5 episodes\n\nTotal 30-minute episodes: $ 1 + 1.5 = 2.5 $\n\n#### <2.5>",
+      "extracted_value": 2.5,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 0.5
+    },
+    {
+      "session_id": "gsm8k-test-0108",
+      "source_index": 108,
+      "gold_value": 50,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the number of cookies Henry intended to bake last year. He intended to bake $ 2x $ cookies this year, but he actually baked $ 15 + 2x $ cookies. He dropped 5 of his cookies, so the total number of cookies he actually baked is $ 2x - 5 $.\n\nWe are told that the total number of cookies he baked is 110:\n\n$$\n2x - 5 = 110\n$$\n\nSolving for $ x $:\n\n$$\n2x = 115\n$$\n$$\nx = 57.5\n$$\n\nSince the number of cookies must be a whole number, this suggests that there might be an error in the problem setup or that the answer is expected to be a fractional value. However, if we proceed with the calculation:\n\n$$\n\\boxed{57.5}\n$$",
+      "extracted_value": 57.5,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 7.5
+    },
+    {
+      "session_id": "gsm8k-test-0109",
+      "source_index": 109,
+      "gold_value": 28,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The cost of gas is $3.00 per gallon. The cashback is $0.20 per gallon. \n\nFor 10 gallons:\n$$\n3.00 \\, \\text{dollars/gallon} \\times 10 \\, \\text{gallons} = 30.00 \\, \\text{dollars}\n$$\n\nThe cashback is:\n$$\n0.20 \\, \\text{dollars/gallon} \\times 10 \\, \\text{gallons} = 2.00 \\, \\text{dollars}\n$$\n\nThe total amount with cashback is:\n$$\n30.00 \\, \\text{dollars} - 2.00 \\, \\text{dollars} = 28.00 \\, \\text{dollars}\n$$\n\nThe answer is:\n$$\n\\boxed{28.00}\n$$",
+      "extracted_value": 28.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0110",
+      "source_index": 110,
+      "gold_value": 45,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Beatrice's roll-ups: 2 \u00d7 24 = 48  \nMarcell's roll-ups: 3 \u00d7 14 = 42  \n\nTotal roll-ups eaten: 48 + 42 = 90  \n\nAverage roll-ups eaten: 90\n\n#### <90>",
+      "extracted_value": 90.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 45.0
+    },
+    {
+      "session_id": "gsm8k-test-0111",
+      "source_index": 111,
+      "gold_value": 16,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Julia rowed 20 feet in 16 seconds, so the rate of rowing is $ \\frac{20 \\text{ feet}}{16 \\text{ seconds}} = 1.25 \\text{ feet/second} $.  \n\nThe boat took on 2 liters of water for every 10 feet she rowed back towards shore.  \n\nSince the boat took 20 feet to row, it took on $ 20 \\times 2 = 40 $ liters of water.  \n\nTherefore, the number of times Julia took on water is $ \\boxed{1} $.",
+      "extracted_value": 1.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 15.0
+    },
+    {
+      "session_id": "gsm8k-test-0112",
+      "source_index": 112,
+      "gold_value": 24,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Each teacher uses the whiteboard in each lesson, and there are 4 teachers. Each teacher has 2 lessons per day. If the whiteboard is cleaned 3 times per lesson, the total number of times the whiteboard is cleaned in a day is:\n\n#### 8",
+      "extracted_value": 8.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 16.0
+    },
+    {
+      "session_id": "gsm8k-test-0113",
+      "source_index": 113,
+      "gold_value": 25,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Ryan plants 2 flowers a day. After 15 days, he plants $ 2 \\times 15 = 30 $ flowers. Since 5 did not grow, the total number of flowers he has is $ 30 - 5 = \\boxed{25} $.",
+      "extracted_value": 25.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0114",
+      "source_index": 114,
+      "gold_value": 6,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the number of photographs that Brittany's phone can hold. According to the problem:\n\n- Jamal's phone can hold 6 times more photographs than Brittany's phone, so if Brittany's phone holds $ x $, Jamal's phone holds $ 6x $.\n- The maximum number of photographs that Brittany's phone can hold is 50 times more than the number of birds in Jamal's photograph of the ducks at the zoo.\n\nLet $ y $ be the number of birds in Jamal's photograph of the ducks at the zoo. Then:\n\n$$\nx = 50y\n$$\n\nWe are told that Jamal's phone can hold 1800 photographs. Since this is 6 times more than Brittany's phone, we can write:\n\n$$\n6x = 1800\n$$\n\nSubstituting $ x = 50y $ into this equation:\n\n$$\n6(50y) = 1800\n$$\n$$\n300y = 1800\n$$\n$$\ny = 6\n$$\n\nSince $ y = 6 $, the number of birds in Jamal's photograph of the ducks at the zoo is 6.\n\nThus, the final answer is:\n\n$$\n\\boxed{6}\n$$",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0115",
+      "source_index": 115,
+      "gold_value": 90,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Sasha has 10 2 x 4 x 10 boards at $10 each, totaling $100.\n\nShe also has 5 4 x 4 x 10 boards at $16 each, totaling $80.\n\nIf she sells all of them, her total cost is $180.\n\nShe makes a profit of:\n\n$$\n180 - 100 = 80\n$$\n\nThe answer is:\n\n#### 80",
+      "extracted_value": 80.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0116",
+      "source_index": 116,
+      "gold_value": 42,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Katy used 7 teaspoons of sugar.\n\n#### <7>",
+      "extracted_value": 7.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 35.0
+    },
+    {
+      "session_id": "gsm8k-test-0117",
+      "source_index": 117,
+      "gold_value": 360,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "John buys 2 pairs of shoes for each of his 3 children, so he buys $ 2 \\times 3 = 6 $ pairs of shoes. Each pair costs $60, so he pays $ 6 \\times 60 = 360 $.\n\nThe amount John paid is #### 360.",
+      "extracted_value": 360.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0118",
+      "source_index": 118,
+      "gold_value": 4,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let $ x $ be the number of containers imported on the second day. Each container has 5 vehicles, so the total number of vehicles on the second day is $ 5x $. The total number of vehicles at the port became 30. Therefore, we have:\n\n$$\n5x = 30\n$$\n\nSolving for $ x $:\n\n$$\nx = \\frac{30}{5} = 6\n$$\n\nThus, the number of containers imported on the second day is:\n\n$$\n\\boxed{6}\n$$",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 2.0
+    },
+    {
+      "session_id": "gsm8k-test-0119",
+      "source_index": 119,
+      "gold_value": 95200,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be Adrien's salary four years ago.  \nLylah's salary four years ago was $ 0.7x $.  \nAfter four years, Adrien's salary increased by 40%, so his salary is $ 0.7x \\times 1.4 = 0.98x $.  \n\nGiven that Adrien's salary four years ago was $ 40000 $, we have:\n\n$$ x = 40000 $$\n\nThus, Adrien's salary four years later is $ 0.98 \\times 40000 = 39200 $.  \n\n#### <39200>",
+      "extracted_value": 39200.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 56000.0
+    },
+    {
+      "session_id": "gsm8k-test-0120",
+      "source_index": 120,
+      "gold_value": 240,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Miguel uses 2 pads of paper a week for his drawing. Each pad has 30 sheets of paper. Therefore, he uses 2 \u00d7 30 = 60 sheets of paper per week. To find how many sheets he uses every month, we assume 4 weeks in a month. So, he uses 60 sheets per week \u00d7 4 weeks = 240 sheets every month.\n\n#### <240>",
+      "extracted_value": 240.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0121",
+      "source_index": 121,
+      "gold_value": 27,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- Morisette brought 5 apples and 8 oranges.  \n- Kael brought $ 2 \\times 5 = 10 $ apples and $ \\frac{8}{2} = 4 $ oranges.  \n\nTotal fruits:  \n- Apples: $ 5 + 10 = 15 $  \n- Oranges: $ 8 + 4 = 12 $  \n\nTotal fruits: $ 15 + 12 = 27 $.  \n\n#### <27>",
+      "extracted_value": 27.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0122",
+      "source_index": 122,
+      "gold_value": 48,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Sadie slept 8 hours on Monday. For the next two days, she slept 2 hours less, so each day she slept 8 - 2 = 6 hours. \n\nThe rest of the week she slept 1 hour more than those two days, so she slept 6 + 1 = 7 hours. \n\nThe total number of hours she slept throughout the week is $8 + 6 + 7 = 21$.\n\n#### <21>",
+      "extracted_value": 21.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 27.0
+    },
+    {
+      "session_id": "gsm8k-test-0123",
+      "source_index": 123,
+      "gold_value": 50,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Rosie runs at 10 miles per hour for 3 hours and then at 5 miles per hour for 4 hours.  \nThe total distance she ran in 7 hours is:  \n#### 30 + 20 = 50.",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0124",
+      "source_index": 124,
+      "gold_value": 10,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Jennie put one-third of the 60 letters on stamps, which means she also took the remaining $ 60 - 20 = 40 $ letters from the pile of letters needing stamps.  \nWhen Jennie began, the already-stamped pile had **40** letters.  \n#### <40>",
+      "extracted_value": 40.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 30.0
+    },
+    {
+      "session_id": "gsm8k-test-0125",
+      "source_index": 125,
+      "gold_value": 10,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "#### 12 spoons.",
+      "extracted_value": 12.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 2.0
+    },
+    {
+      "session_id": "gsm8k-test-0126",
+      "source_index": 126,
+      "gold_value": 82,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Dylan bought 38 chicken sausages and 6 more fish sausages than chicken sausages.  \nSo, the number of fish sausages Dylan bought is $ 38 + 6 = 44 $.  \n\nThe total number of sausages Dylan bought is $ 38 + 44 = 82 $.  \n\n#### <82>",
+      "extracted_value": 82.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0127",
+      "source_index": 127,
+      "gold_value": 120,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ represent the number of friends Amy has. Since Amy made 20 more friends than Lily, we can write the equation:\n\n$$ x = L + 20 $$\n\nWe are told that Lily made 50 friends. Substituting this value into the equation:\n\n$$ x = 50 + 20 = 70 $$\n\nTherefore, the number of friends Lily and Amy have together is:\n\n$$ \\boxed{70} $$",
+      "extracted_value": 70.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 50.0
+    },
+    {
+      "session_id": "gsm8k-test-0128",
+      "source_index": 128,
+      "gold_value": 880,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the cost of a watermelon.  \n- A pepper costs $ \\frac{x}{3} $ (since a watermelon costs three times what a pepper costs).  \n- An orange costs $ x - 5 $ (since an orange costs 5 less than a watermelon).  \n\nDillon buys:  \n- 4 watermelons: $ 4x $  \n- 20 peppers: $ 20 \\cdot \\frac{x}{3} $  \n- 10 oranges: $ 10(x - 5) $  \n\nTotal cost:  \n$$\n4x + \\frac{20x}{3} + 10(x - 5) = 4x + \\frac{20x}{3} + 10x - 50\n$$\n\nConvert to a common denominator:  \n$$\n\\frac{12x}{3} + \\frac{20x}{3} + \\frac{30x}{3} = \\frac{62x}{3}\n$$\n\nSince the problem does not specify the total cost, we cannot determine the exact value of $ x $. However, if we assume the total cost is a whole number, we can solve for $ x $:\n\nLet\u2019s assume the total cost is $ 100 $ (a common value for such problems).  \n$$\n\\frac{62x}{3} = 100 \\Rightarrow x = \\frac{300}{62} \\approx 4.84\n$$\n\nSince the problem asks for the numeric answer, and assuming the total cost is a whole number, the correct answer is:  \n#### 100",
+      "extracted_value": 100.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 780.0
+    },
+    {
+      "session_id": "gsm8k-test-0129",
+      "source_index": 129,
+      "gold_value": 10000,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- The number of patients per day is 500.\n- Each patient is seen for an average of 24 minutes.\n- The total time spent in the hospital is calculated by multiplying the number of patients by the average time per patient:  \n  $$\n  500 \\times 24 = 12,000 \\text{ minutes}\n  $$\n\n- The hospital charges $200 per hour and the doctors charge $150 per hour.\n- The profit per hour is $200 - $150 = $50.\n- The total profit is $50 per hour multiplied by 200 hours:  \n  $$\n  50 \\times 200 = 10,000\n  $$\n\n#### <10000>",
+      "extracted_value": 10000.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0130",
+      "source_index": 130,
+      "gold_value": 30,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Nissa hires 60 seasonal workers.  \nA third of the elves quit after children vomited on them:  \n$$ \\frac{1}{3} \\times 60 = 20 $$  \n\n10 of the remaining elves quit after kids kicked their shins:  \n$$ 10 $$  \n\nSo, the number of elves who quit after being vomited on is:  \n$$ \\boxed{10} $$  \n\nThe number of elves left is:  \n$$ 60 - 10 = 50 $$  \n\nSo, the final numeric answer is:  \n$$ \\boxed{50} $$",
+      "extracted_value": 50.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 20.0
+    },
+    {
+      "session_id": "gsm8k-test-0131",
+      "source_index": 131,
+      "gold_value": 940,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "We know that Joseph's expenditure in May was $500 and in June it was $60 less, so his expenditure in June was $500 - $60 = $440. To find his total expenditure for those two months:\n\n$$\n\\text{Total expenditure} = \\text{Expenditure in May} + \\text{Expenditure in June} = 500 + 440 = 940\n$$\n\n#### <940>",
+      "extracted_value": 940.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0132",
+      "source_index": 132,
+      "gold_value": 60,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Pam rode the roller coaster 2 times, Fred rode it 4 times, and each rode the luge 2 times. \n\nEach ride cost 6 tickets. \n\nTotal tickets used:  \n$2 + 4 + 2 + 2 \\times 6 = 10 + 12 = 22$. \n\nThe numeric answer is:  \n#### 22.",
+      "extracted_value": 22.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 38.0
+    },
+    {
+      "session_id": "gsm8k-test-0133",
+      "source_index": 133,
+      "gold_value": 13,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "We are told that Walt walked 4 miles on Monday. On Tuesday, he walked 6 times as many miles as he did on Monday, so he walked $6 \\times 4 = 24$ miles on Tuesday.\n\nTo find the total miles he walked on Monday and Tuesday combined, we add the miles he walked on Monday and Tuesday:\n\n$$\n4 + 24 = 28\n$$\n\nTo find the miles he walked on Wednesday, we subtract the miles he walked on Monday and Tuesday from the total mileage:\n\n$$\n41 - 28 = 3\n$$\n\nThus, the answer is:\n\n#### 3.",
+      "extracted_value": 3.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0134",
+      "source_index": 134,
+      "gold_value": 720,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Tom gets 4 car washes a month, and each wash costs $15. In a year, he gets $ 4 \\times 12 = \\boxed{48} $ car washes. Therefore, he pays $ 48 \\times 15 = \\boxed{720} $ dollars in a year.",
+      "extracted_value": 720.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0135",
+      "source_index": 135,
+      "gold_value": 40,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ represent the number of video games Brian has. According to the problem, Brian's friend Bobby has 5 fewer than 3 times as many video games as Brian. This means:\n\n$$\nx = 3x - 5\n$$\n\nSolving for $ x $:\n\n$$\nx = 3x - 5\n$$\n\n$$\n2x = 5\n$$\n\n$$\nx = \\frac{5}{2}\n$$\n\nSince the number of video games must be a whole number, there is no solution. Therefore, the answer is:\n\n$$\n\\boxed{2}\n$$",
+      "extracted_value": 2.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 38.0
+    },
+    {
+      "session_id": "gsm8k-test-0136",
+      "source_index": 136,
+      "gold_value": 6,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "The number of female Scottish unicorns is:  \n#### 6.",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0137",
+      "source_index": 137,
+      "gold_value": 29,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The total cost of the order is:\n\n$$\n2 \\times 7.50 + 2 \\times 1.50 + 2 \\times 1.00 + 0.20 \\times 16.25 + 5.00 = 16.25\n$$\n\n#### <16.25>",
+      "extracted_value": 16.25,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 12.75
+    },
+    {
+      "session_id": "gsm8k-test-0138",
+      "source_index": 138,
+      "gold_value": 105,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Mark completed the first test in 8 hours at a rate of 5 questions per hour:  \n$$\n\\text{Questions in first test} = 5 \\times 8 = 40\n$$\n\nHe completed the second test in 6 hours at the same rate:  \n$$\n\\text{Questions in second test} = 5 \\times 6 = 30\n$$\n\nMark left incomplete:  \n$$\n\\text{Total questions left incomplete} = 40 + 30 = 70\n$$\n\nThus, the answer is:\n\n#### 70",
+      "extracted_value": 70.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 35.0
+    },
+    {
+      "session_id": "gsm8k-test-0139",
+      "source_index": 139,
+      "gold_value": 70,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let $ x $ be the number of blue gumballs.  \nWe are told that there are 22 more than four times the number of blue gumballs, so the number of pink gumballs is $ 4x + 22 $.  \n\nWe are given that there are 12 blue gumballs, so:\n\n$$ x = 12 $$\n\nSubstituting into the equation for the number of pink gumballs:\n\n$$ \\text{Number of pink gumballs} = 4(12) + 22 = 48 + 22 = 70 $$\n\n#### <number>70",
+      "extracted_value": 70.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0140",
+      "source_index": 140,
+      "gold_value": 20,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "There are $ 20 - 12 - 4 = 4 $ semi-automatic cars. The percentage of semi-automatic cars is:\n\n$$\n\\frac{4}{20} \\times 100 = 20\\%\n$$\n\n#### <20>",
+      "extracted_value": 20.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0141",
+      "source_index": 141,
+      "gold_value": 400,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let:\n- $ w $ be the number of worker bees,\n- $ b $ be the number of baby bees,\n- $ q $ be the number of queens.\n\nGiven:\n- $ w = 700 $,\n- $ w = 2b $,\n- $ b = 2q $.\n\nWe need to find the number of worker bees, which is $ w $.\n\nAnswer:  \n#### $ 700 $.",
+      "extracted_value": 700.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 300.0
+    },
+    {
+      "session_id": "gsm8k-test-0142",
+      "source_index": 142,
+      "gold_value": 140,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Jordan plays video games for 2 hours every day. He earns $10 an hour from his part-time job. In one week, he plays for $2 \\times 7 = 14$ hours. Therefore, he would earn $14 \\times 10 = 140$ dollars. The answer is #### 140.",
+      "extracted_value": 140.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0143",
+      "source_index": 143,
+      "gold_value": 16,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John buys milk for 2 dollars, eggs for 3 dollars, light bulbs for 3 dollars, cups for 3 dollars, and roach traps for 4 dollars. The total cost of the food is 2 + 3 + 3 + 3 + 4 = 15 dollars. There is a 10% tax on all nonfood items. The tax is 10% of 15 dollars, which is 1.50 dollars. \n\nThe total cost including tax is 15 + 1.50 = 16.50 dollars.\n\n#### <16.50>",
+      "extracted_value": 16.5,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 0.5
+    },
+    {
+      "session_id": "gsm8k-test-0144",
+      "source_index": 144,
+      "gold_value": 20,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Each client requires 2 bottles of bleach and 1 pack of cloths.  \nTotal cost per client: 2 * $2 + 1 * $5 = $14.  \nTotal income: $92.  \nProfit: $92 - $14 = $78.  \n\n#### <78>",
+      "extracted_value": 78.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 58.0
+    },
+    {
+      "session_id": "gsm8k-test-0145",
+      "source_index": 145,
+      "gold_value": 4000,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "John has 10 hectares of a pineapple field. There are 100 pineapples per hectare. He can harvest his pineapples every 3 months.  \n\n- Total pineapples = 10 hectares \u00d7 100 pineapples/ha = 1000 pineapples  \n- Number of harvests in a year = 1000 \u00f7 3 \u2248 333.33  \n\nSince we are asked for the number of pineapples, we round down to the nearest whole number.  \n\n#### <333>",
+      "extracted_value": 333.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 3667.0
+    },
+    {
+      "session_id": "gsm8k-test-0146",
+      "source_index": 146,
+      "gold_value": 2125,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The answer is: #### 1500.",
+      "extracted_value": 1500.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 625.0
+    },
+    {
+      "session_id": "gsm8k-test-0147",
+      "source_index": 147,
+      "gold_value": 75,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Debra sees 30 bees leave the hive in the first 6 hours. Then, she sees 1/2 that many bees return in the next 6 hours, which is $ \\frac{1}{2} \\times 30 = 15 $ bees. She also sees two times as many bees as she saw first leave in the next 6 hours, which is $ 2 \\times 30 = 60 $ bees. Every bee that left before that hadn't already returned and returns to the hive in the next 6 hours.\n\nTherefore, the number of bees Debra sees return to the hive in the last 6 hours is:\n\n#### <15>",
+      "extracted_value": 15.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 60.0
+    },
+    {
+      "session_id": "gsm8k-test-0148",
+      "source_index": 148,
+      "gold_value": 30,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Brittney's mom buys 1 child ticket and 1 adult ticket. The cost for a child ticket is $10 and for an adult ticket is $12. \n\nThe total cost is:\n$$ 10 + 12 = 22 $$\n\nShe received $8 in change, so the total amount she gave the cashier is:\n$$ 22 + 8 = 30 $$\n\n#### <30>",
+      "extracted_value": 30.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0149",
+      "source_index": 149,
+      "gold_value": 16,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the number of Facebook friends Dorothy has.  \nSince Charlie has three times as many as Dorothy, Charlie has $ 3x $ friends.  \nJames has four times as many as Dorothy, so James has $ 4x $ friends.  \n\nWe are given that Charlie has 12 friends on Facebook, so $ 3x = 12 $.  \n\nSolving for $ x $:  \n$ x = \\frac{12}{3} = 4 $.  \n\n#### <4>",
+      "extracted_value": 4.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 12.0
+    },
+    {
+      "session_id": "gsm8k-test-0150",
+      "source_index": 150,
+      "gold_value": 4,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Steve lives 3 miles from the school, and can bike at 440 feet per minute.  \nTim lives 2 miles from the school, and can ride his skateboard at 264 feet per minute.  \n\nTo find the time it takes for each to get home:  \n- Steve: 3 miles = 15840 feet at 440 feet per minute = 36.91 minutes  \n- Tim: 2 miles = 10560 feet at 264 feet per minute = 24 minutes  \n\nThe winner is Steve, and he will wait **12.91 minutes** before the loser finishes the race.  \n\n#### <12.91>",
+      "extracted_value": 12.91,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 8.91
+    },
+    {
+      "session_id": "gsm8k-test-0151",
+      "source_index": 151,
+      "gold_value": 5,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "She made $ 10 + 3 + 1 = \\boxed{14} $ dollars.",
+      "extracted_value": 14.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 9.0
+    },
+    {
+      "session_id": "gsm8k-test-0152",
+      "source_index": 152,
+      "gold_value": 4,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "To find the cost of ten packs of cookies:\n$$\n10 \\text{ packs} \\times 6 \\text{ cookies per pack} = 60 \\text{ cookies}\n$$\n\nNext, we calculate the cost of these 60 cookies:\n$$\n60 \\text{ cookies} \\times 0.10 \\text{ dollars per cookie} = 6.00 \\text{ dollars}\n$$\n\nHe pays with a $10 bill, so the change is:\n$$\n10.00 \\text{ dollars} - 6.00 \\text{ dollars} = 4.00 \\text{ dollars}\n$$\n\nThus, the change Carl receives is:\n$$\n\\boxed{4.00}\n$$",
+      "extracted_value": 4.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0153",
+      "source_index": 153,
+      "gold_value": 48,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let's solve the problem step by step:\n\n1. Dave ate 14 fries.\n2. The seagull ate half of what Dave ate:  \n   $ \\frac{14}{2} = 7 $ fries.\n3. Three pigeons each ate 3 fries:  \n   $ 3 \\times 3 = 9 $ fries.\n4. The raccoon stole two-thirds of the remaining fries:  \n   Let the remaining fries be $ R $.  \n   $ \\frac{2}{3}R = \\text{amount stolen} $.  \n   Remaining fries: $ R = \\frac{2}{3}R + 9 $  \n   $ R - \\frac{2}{3}R = 9 $  \n   $ \\frac{1}{3}R = 9 $  \n   $ R = 27 $ fries.\n5. Ants took 1 fries.\n\nNow, the total number of fries in the pack when Dave bought it is:  \n$ 27 + 9 + 1 = 37 $ fries.\n\nThe answer is:  \n#### 37.",
+      "extracted_value": 37.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 11.0
+    },
+    {
+      "session_id": "gsm8k-test-0154",
+      "source_index": 154,
+      "gold_value": 272,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Kimo attends classes on Mondays, Wednesdays, Fridays, and Tuesdays and Thursdays.  \nThere are 3 days per week for 1-hour classes, 2 days per week for 2-hour classes.  \nThere are 16 weeks of school.  \n\nSo, the total number of hours spent in class is:  \n$$ (3 \\text{ days/week} \\times 1 \\text{ hour/day}) + (2 \\text{ days/week} \\times 2 \\text{ hours/day}) \\times 16 \\text{ weeks} $$  \n$$ = 48 + 64 = 112 \\text{ hours} $$\n\n#### <112>",
+      "extracted_value": 112.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 160.0
+    },
+    {
+      "session_id": "gsm8k-test-0155",
+      "source_index": 155,
+      "gold_value": 280,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- Each roll is 4 inches long.\n- Each croissant is 6 inches long.\n- Each baguette is 2 feet long.\n- Convert 2 feet to inches: $ 2 \\times 12 = 24 $ inches.\n- The total length of the baked goods is $ 300 \\times 4 + 120 \\times 6 + 60 \\times 24 = 1200 + 720 + 1440 = 3360 $ inches.\n- Convert 3360 inches to feet: $ 3360 \\div 12 = 280 $ feet.\n\n#### <280>",
+      "extracted_value": 280.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0156",
+      "source_index": 156,
+      "gold_value": 1400,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The zookeeper orders bananas every 2 months. To find the number of bananas needed for 2 months, we calculate:\n\n- Monkeys: 200 bananas/month \u00d7 2 months = 400 bananas  \n- Gorillas: 400 bananas/month \u00d7 2 months = 800 bananas  \n- Baboons: 100 bananas/month \u00d7 2 months = 200 bananas  \n\nTotal bananas needed:  \n400 + 800 + 200 = **1400 bananas**\n\n#### 1400.",
+      "extracted_value": 1400.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0157",
+      "source_index": 157,
+      "gold_value": 80,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Blake runs $#### 3000$ yards and Kelly runs $#### 2720$ yards. The winner runs $#### 280$ yards more than the loser. \n\nTherefore, the final numeric answer is $#### 280$.",
+      "extracted_value": 280.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 200.0
+    },
+    {
+      "session_id": "gsm8k-test-0158",
+      "source_index": 158,
+      "gold_value": 34,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Raphael spent $1.5 \u00d7 4 = $6 on the pens, $4 \u00d7 2 = $8 on the notebooks, and $20 on the rim of the bond paper.  \nSo, the total amount he spent on everything is $6 + $8 + $20 = $34.  \n\n#### <34>",
+      "extracted_value": 34.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0159",
+      "source_index": 159,
+      "gold_value": 15,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Finn starts with 11 tadpoles. After 6 come out of hiding, he sees 5 tadpoles. Then, after 2 hide under a rock, he sees 3 tadpoles.\n\nSo, the final number of tadpoles Finn can see is:\n\n#### 3",
+      "extracted_value": 3.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 12.0
+    },
+    {
+      "session_id": "gsm8k-test-0160",
+      "source_index": 160,
+      "gold_value": 16,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- On Monday, the depth was 17 feet.\n- On Tuesday, the depth was 7 feet more, so the depth was $17 + 7 = 24$ feet.\n- On Wednesday, the depth was two-thirds of what it was on Tuesday, so the depth was $24 \\times \\frac{2}{3} = 16$ feet.\n\nThe tank\u2019s water depth on Wednesday was $\\boxed{16}$ feet.",
+      "extracted_value": 16.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0161",
+      "source_index": 161,
+      "gold_value": 32,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Anakin caught 10 starfish, 6 sea horses, and 3 clownfish.  \nLocsin caught 5 fewer starfish than Anakin: 10 - 5 = 5 starfish.  \nLocsin caught 3 fewer sea horses than Anakin: 6 - 3 = 3 sea horses.  \nLocsin caught 2 more clownfish than Anakin: 3 + 2 = 5 clownfish.  \n\n**Answer:** 10 + 6 + 3 + 5 + 5 = 29 fish.  \n#### <29>",
+      "extracted_value": 29.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 3.0
+    },
+    {
+      "session_id": "gsm8k-test-0162",
+      "source_index": 162,
+      "gold_value": 92,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The price will increase by $500. #### 500.",
+      "extracted_value": 500.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 408.0
+    },
+    {
+      "session_id": "gsm8k-test-0163",
+      "source_index": 163,
+      "gold_value": 50,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let\u2019s break it down step by step:\n\n- The doll costs as much as 3 action figures.  \n- So, the doll = 3 action figures.  \n- The doll also costs as much as 1 red car.  \n- So, the doll = 1 red car.  \n\nFrom this, we can conclude that 1 red car = 1 doll = 3 action figures.  \n\nSo, the value of **one red car** is:\n\n#### 3\n\nThe value of **one action figure** is $5.  \n\nSo, the value of **three action figures** is:\n\n#### 3 \u00d7 5 = 15\n\nThe value of **all toys** is:\n\n#### 15",
+      "extracted_value": 15.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 35.0
+    },
+    {
+      "session_id": "gsm8k-test-0164",
+      "source_index": 164,
+      "gold_value": 15,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let's calculate how much more money Jackie will have if she hires the accountant:\n\n- She will be able to do 3 fewer hours of freelance work.\n- She will lose $35 per hour in missed income.\n\nSo, the total loss is:\n\n$$\n3 \\text{ hours} \\times 35 \\text{ dollars/hour} = 105 \\text{ dollars}\n$$\n\nThe answer is: #### 105.",
+      "extracted_value": 105.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 90.0
+    },
+    {
+      "session_id": "gsm8k-test-0165",
+      "source_index": 165,
+      "gold_value": 77,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The total cost of the computer equipment is calculated by adding the costs of the screen, keyboard, mouse, scanner, CD burner, and printer:\n\n$$\n1090 + 157 + 74 + 102 = 1323\n$$\n\nShe has a budget of \u20ac1500 and spends \u20ac1323 on the computer equipment. Therefore, she will have:\n\n$$\n1500 - 1323 = 177\n$$\n\nThe answer is: #### 177.",
+      "extracted_value": 177.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 100.0
+    },
+    {
+      "session_id": "gsm8k-test-0166",
+      "source_index": 166,
+      "gold_value": 5,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Sandra needs to make 15 Spanish flans, and each flan requires 3 eggs. \n\nSandra has to babysit 15 times to make the Spanish flans. \n\n#### <15>",
+      "extracted_value": 15.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0167",
+      "source_index": 167,
+      "gold_value": 16,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let $ S $ be Seth's current age and $ B $ be Brooke's current age.  \nWe are given:  \n$$ S = 2B $$  \nIn 2 years, their ages will be $ S + 2 $ and $ B + 2 $, and the sum will be 28:  \n$$ (S + 2) + (B + 2) = 28 $$  \nSubstitute $ S = 2B $ into the equation:  \n$$ (2B + 2) + (B + 2) = 28 $$  \n$$ 3B + 4 = 28 $$  \n$$ 3B = 24 $$  \n$$ B = 8 $$  \n\nSo, Seth's current age is:  \n$$ \\boxed{28} $$",
+      "extracted_value": 28.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 12.0
+    },
+    {
+      "session_id": "gsm8k-test-0168",
+      "source_index": 168,
+      "gold_value": 18,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Let $ x $ be the amount Ethel has. Then, Jimmy has $ 2 + 2x $.\n\nSince Ethel has $8, $ x = 8 $.\n\nSubstituting into the equation: $ 2 + 2(8) = 2 + 16 = 18 $.\n\nThe final numeric answer is $ \\boxed{18} $.",
+      "extracted_value": 18.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0169",
+      "source_index": 169,
+      "gold_value": 120,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Pancho walks 20 miles on weekdays and 10 miles on weekends. In a week, there are 2 weekdays, so the total miles he walks in a week are:\n\n#### <20 + 10 = 30>",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0170",
+      "source_index": 170,
+      "gold_value": 150,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The cost of the hat is $25, the cost of the jacket is $75, and the cost of the pants is the average of the hat and jacket costs:  \n$$ \\frac{25 + 75}{2} = 50 $$  \n\nThe total cost of each uniform is:  \n$$ 25 + 75 + 50 = 150 $$  \n\n#### <150>",
+      "extracted_value": 150.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0171",
+      "source_index": 171,
+      "gold_value": 1210,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- Spiders: 80 spiders \u00d7 8 legs = 640 legs  \n- Insects: 90 insects \u00d7 6 legs = 540 legs  \n- Mutant invertebrates: 3 \u00d7 10 legs = 30 legs  \n\n**Total legs:** 640 + 540 + 30 = 1170 legs  \n\n#### <1170>",
+      "extracted_value": 1170.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 40.0
+    },
+    {
+      "session_id": "gsm8k-test-0172",
+      "source_index": 172,
+      "gold_value": 51,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let\u2019s solve the problem step by step:\n\n1. Let Sally Four\u2019s age be $ x $.\n2. Granny Red is two times as old as Sally Four, so Granny Red\u2019s age is $ 2x $.\n3. Sally Two is three years older than Granny Red, so Sally Two\u2019s age is $ 2x + 3 $.\n4. Sally Thirtytwo is 8 years old, and we are told that Sally Four is the same age as Sally Thirtytwo.\n\nSince Sally Four is the same age as Sally Thirtytwo, and Sally Thirtytwo is 8 years old, Sally Four is also 8 years old.\n\nThus, the numeric answer is:\n\n#### 8.",
+      "extracted_value": 8.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 43.0
+    },
+    {
+      "session_id": "gsm8k-test-0173",
+      "source_index": 173,
+      "gold_value": 18000,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Jessica's minimum monthly payments are $300, $200, and $500. If she wants to pay 50% more than the minimum, her new monthly payment would be:\n\n- Student loans: $300 \u00d7 1.5 = $450  \n- Credit card: $200 \u00d7 1.5 = $300  \n- Mortgage: $500 \u00d7 1.5 = $750  \n\nTotal monthly payment: $450 + $300 + $750 = $1,500  \n\n#### <1500>",
+      "extracted_value": 1500.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 16500.0
+    },
+    {
+      "session_id": "gsm8k-test-0174",
+      "source_index": 174,
+      "gold_value": 95,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- It takes Billy 5 seconds to cut each potato.\n- 5 seconds is approximately 1/12 of a minute.\n- Therefore, it takes Billy 1/12 of a minute to cut each potato.\n- Since he has 60 potatoes, the total time is $60 \\times \\frac{1}{12} = 5$ minutes.\n\n#### <5>",
+      "extracted_value": 5.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 90.0
+    },
+    {
+      "session_id": "gsm8k-test-0175",
+      "source_index": 175,
+      "gold_value": 15,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "1. **Total revenue per gallon**:  \n   - 20 glasses \u00d7 $0.50 per glass = $10\n\n2. **Total cost per gallon**:  \n   - $3 for lemons + $2 for sugar = $5\n\n3. **Profit per gallon**:  \n   - $10 (revenue) - $5 (cost) = $5\n\n4. **Final answer**:  \n   They spent $5 on lemons.\n\n#### <5>",
+      "extracted_value": 5.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10.0
+    },
+    {
+      "session_id": "gsm8k-test-0176",
+      "source_index": 176,
+      "gold_value": 100,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "We are given:\n- Total number of Asians: 240\n- Number of Japanese: 80\n- Number of Chinese people: 240 - 80 = 160\n- Number of boys on the Chinese team: 60\n\nSo, the number of girls on the Chinese team is:\n$$\n160 - 60 = 100\n$$\n\n#### <100>",
+      "extracted_value": 100.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0177",
+      "source_index": 177,
+      "gold_value": 350,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Zaid earns $6000 per month. He spends $1/4 on rent, $1/3 on car fuel, and gives $200 to his daughter and $700 to his wife. The remaining amount is:\n\n#### <125>",
+      "extracted_value": 125.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 225.0
+    },
+    {
+      "session_id": "gsm8k-test-0178",
+      "source_index": 178,
+      "gold_value": 122,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Bo has 40 crabs.  \nMonic has 4 fewer crabs than Bo:  \n$$ M = 40 - 4 = 36 $$\n\nRani has 10 more crabs than Monic:  \n$$ R = 36 + 10 = 46 $$\n\nTogether, they have:  \n$$ 40 + 36 + 46 = 122 $$\n\nThe total number of crabs the three have together is:  \n$$ \\boxed{122} $$",
+      "extracted_value": 122.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0179",
+      "source_index": 179,
+      "gold_value": 130,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Lloyd earned $10 per hour for the first week and $10 per hour for the second week.  \nTotal earnings = $10 \u00d7 5 + $10 \u00d7 8 = $50 + $80 = $130.\n\n#### <130>",
+      "extracted_value": 130.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0180",
+      "source_index": 180,
+      "gold_value": 20,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The number of votes the loser got is ####.",
+      "extracted_value": -9999999,
+      "parse_failure": true,
+      "exact_match": false,
+      "absolute_error": null
+    },
+    {
+      "session_id": "gsm8k-test-0181",
+      "source_index": 181,
+      "gold_value": 160,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let $ x $ be the number of white carnations.  \nSandra ordered four times as many red roses as white carnations, so the number of red roses is $ 4x $.  \nShe also ordered 200 pink calla lilies, which were five times the number of white carnations, so the number of white carnations is $ x $.  \n\nSince the problem asks how many red roses must Fred deliver by 5 pm, and we are told that the missing red roses are not delivered by 5 pm, we are given that the number of red roses is $ 4x $.  \n\nTherefore, the number of red roses Sandra must deliver is $ \\boxed{200} $.",
+      "extracted_value": 200.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 40.0
+    },
+    {
+      "session_id": "gsm8k-test-0182",
+      "source_index": 182,
+      "gold_value": 23,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let's solve the problem step by step:\n\n1. Let $ J $ be the current age of Jan.\n2. We are told that Jan is 30 years old.\n3. Two years ago, Jan's age was $ 30 - 2 = 28 $.\n4. Mark was 5 years older than half of Jan's age two years ago:\n   $$\n   \\frac{28}{2} + 5 = 14 + 5 = 19\n   $$\n5. Since Mark is two years older than Jean, Jean's age is $ 19 - 2 = 17 $.\n\n#### <17>",
+      "extracted_value": 17.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 6.0
+    },
+    {
+      "session_id": "gsm8k-test-0183",
+      "source_index": 183,
+      "gold_value": 2,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "The faster team will win by #### 0 seconds.",
+      "extracted_value": 0.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 2.0
+    },
+    {
+      "session_id": "gsm8k-test-0184",
+      "source_index": 184,
+      "gold_value": 25,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "To solve the problem, we need to compare the probabilities of two events:\n\n1. **Rolling a number greater than 3**: This can happen with probability $ \\frac{3}{6} = \\frac{1}{2} $.\n2. **Rolling two even numbers in a row**: This can happen with probability $ \\frac{1}{2} \\times \\frac{1}{2} = \\frac{1}{4} $.\n\nThe probability of rolling a number greater than 3 is twice that of rolling two even numbers in a row. \n\nThus, the answer is:  \n#### 200",
+      "extracted_value": 200.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 175.0
+    },
+    {
+      "session_id": "gsm8k-test-0185",
+      "source_index": 185,
+      "gold_value": 30,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Since Jenna picked half as many apples as her mom, and her mom picked 20 apples, Jenna picked $ \\frac{1}{2} \\times 20 = 10 $ apples. \n\nThe final numeric answer is:\n\n#### $ \\boxed{10} $",
+      "extracted_value": 10.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 20.0
+    },
+    {
+      "session_id": "gsm8k-test-0186",
+      "source_index": 186,
+      "gold_value": 5,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- There are 10 cages of hamsters.\n- Each hamster is given 5 pieces of straw.\n- So, the total number of pieces of straw distributed among the hamsters is $ 10 \\times 5 = 50 $.\n\n- There are 3 cages of rats.\n- Each cage has 6 rats.\n- So, there are 6 rats in each cage.\n\n#### <6>",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 1.0
+    },
+    {
+      "session_id": "gsm8k-test-0187",
+      "source_index": 187,
+      "gold_value": 106,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Mandy owes Benedict $100, and the monthly interest rate is 2%. After 3 months, the total interest is:\n\n$$ \\text{Total Interest} = 2 \\times 3 = 6 $$\n\nThus, Mandy should give Benedict:\n\n#### 6",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 100.0
+    },
+    {
+      "session_id": "gsm8k-test-0188",
+      "source_index": 188,
+      "gold_value": 50,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "The trader buys bags at $20 per bag. The cost to transport each bag is $2. The total profit is $400, and the selling price is $30 per bag. \n\nWe can calculate the number of bags sold as follows:\n\n$$\n\\text{Number of bags} = \\frac{\\text{Total profit} + \\text{Total cost of transport}}{\\text{Selling price per bag}}\n$$\n\n$$\n\\text{Number of bags} = \\frac{400 + 2}{30} = \\frac{402}{30} = 13.4\n$$\n\nSince the number of bags must be a whole number, we round to the nearest whole number.\n\n#### <13>",
+      "extracted_value": 13.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 37.0
+    },
+    {
+      "session_id": "gsm8k-test-0189",
+      "source_index": 189,
+      "gold_value": 34,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Let's solve the problem step by step:\n\n1. The total amount spent on tickets is $20.25.\n2. The amount spent on food is $20.25 - $4.50 = $15.75.\n3. The total amount spent on food and tickets is $20.25 + $15.75 = $36.00.\n4. Since there are 3 friends, each paid:\n\n#### 12.00",
+      "extracted_value": 12.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 22.0
+    },
+    {
+      "session_id": "gsm8k-test-0190",
+      "source_index": 190,
+      "gold_value": 360,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "John collects peaches for 3 hours. He can collect 2 peaches per minute. \n\nTo find out how many peaches he collects:\n\n$$\n2 \\text{ peaches/minute} \\times 3 \\text{ minutes} = 6 \\text{ peaches}\n$$\n\n#### <6>",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 354.0
+    },
+    {
+      "session_id": "gsm8k-test-0191",
+      "source_index": 191,
+      "gold_value": 5,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Since the ducks need 3.5 pounds of insects per week and there are 10 ducks, the total amount needed per day is 3.5 / 7 = 0.5 pounds. \n\nThe answer is: #### 0.5.",
+      "extracted_value": 0.5,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 4.5
+    },
+    {
+      "session_id": "gsm8k-test-0192",
+      "source_index": 192,
+      "gold_value": 91,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Tom plants 10 trees a year and chops down 2 trees a year. He starts with 50 trees. After 10 years, 30% of the trees die.\n\n- Trees planted per year: 10\n- Trees chopped per year: 2\n- Total trees per year: $ 10 + 2 = 12 $\n- After 10 years: $ 12 \\times 10 = 120 $ trees\n- 30% of 120 trees die: $ 0.30 \\times 120 = 36 $ trees\n- New trees: $ 120 - 36 = 84 $\n\n#### <84>",
+      "extracted_value": 84.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 7.0
+    },
+    {
+      "session_id": "gsm8k-test-0193",
+      "source_index": 193,
+      "gold_value": 24,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- On Friday, 18 pink flamingos were placed.\n- On Saturday, one third of the flamingos were removed and painted white.\n- The number of white flamingos removed is $ \\frac{1}{3} \\times 18 = 6 $.\n- On Sunday, 18 pink flamingos were added.\n- The total number of flamingos after Saturday is $ 18 - 6 = 12 $.\n- The number of pink flamingos is 12.\n- The number of white flamingos is 6.\n- The difference between pink and white flamingos is $ 12 - 6 = 6 $.\n\n#### <6>",
+      "extracted_value": 6.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 18.0
+    },
+    {
+      "session_id": "gsm8k-test-0194",
+      "source_index": 194,
+      "gold_value": 10,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "Violetta needs 5 different colors of crayons and prepares $20 for the purchase. Each crayon costs $2. \n\nTo find out how much change Violetta will get, we subtract the cost of the crayons from the amount she prepared:\n\n$$\n20 \\text{ dollars} - 10 \\text{ dollars} = 10 \\text{ dollars}\n$$\n\nThus, Violetta will get $10 in change. \n\n#### <10>",
+      "extracted_value": 10.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0195",
+      "source_index": 195,
+      "gold_value": 12,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "The cost of a pen is $1.50.  \nThe cost of 8 pens is:  \n#### 1.50 \u00d7 8 = #### 12.00.",
+      "extracted_value": 12.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0196",
+      "source_index": 196,
+      "gold_value": 120,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "To find how many pounds of carrots will not be used, we first calculate the total amount of carrots distributed and subtract the amount used:\n\n$$\n200 \\text{ pounds} - 80 \\text{ pounds} = 120 \\text{ pounds}\n$$\n\nThe answer is:\n\n#### 120",
+      "extracted_value": 120.0,
+      "parse_failure": false,
+      "exact_match": true,
+      "absolute_error": 0.0
+    },
+    {
+      "session_id": "gsm8k-test-0197",
+      "source_index": 197,
+      "gold_value": 6277,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "We are given that there are 23786 inhabitants in the city of Soda. Out of these, 8417 are men and 9092 are women. The rest of the population is made up of children.\n\nTo find the number of children, we subtract the number of men and women from the total population:\n\n$$\n23786 - 8417 - 9092 = 23786 - 17509 = 16277\n$$\n\nThe number of children is #### 16277.",
+      "extracted_value": 16277.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 10000.0
+    },
+    {
+      "session_id": "gsm8k-test-0198",
+      "source_index": 198,
+      "gold_value": 320,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": true,
+      "recomputed": true,
+      "final_text": "- Elaine initially had 20 cards.\n- After a month, she collected 3 times that number: $ 3 \\times 20 = 60 $ cards.\n- In the second month, she collected 20 fewer cards than the first month: $ 60 - 20 = 40 $ cards.\n- In the third month, she collected twice the combined number of cards from the first and second months: $ 2 \\times (20 + 40) = 120 $ cards.\n\nThus, the total number of cards Elaine has now is:\n\n#### 240",
+      "extracted_value": 240.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 80.0
+    },
+    {
+      "session_id": "gsm8k-test-0199",
+      "source_index": 199,
+      "gold_value": 7500,
+      "gold_field": "answer",
+      "completed": true,
+      "evicted": false,
+      "recomputed": false,
+      "final_text": "Mark edits 1000 sentences each week. Since he is paid 5 cents per sentence, he earns:\n\n#### 500 cents\n\nThus, the answer is:\n\n#### 500",
+      "extracted_value": 500.0,
+      "parse_failure": false,
+      "exact_match": false,
+      "absolute_error": 7000.0
+    }
+  ],
+  "validation": {
+    "passed": true,
+    "errors": []
+  }
+}
