@@ -1,14 +1,28 @@
+import json
+import subprocess
 from pathlib import Path
 
+import pytest
+
+from experiments.scripts import watchdog as watchdog_mod
 from experiments.scripts.watchdog import (
+    DEFAULT_HEARTBEAT_SECONDS,
+    HEARTBEAT_RELATIVE,
+    QUEUE_RELATIVE,
+    STATUS_RELATIVE,
     build_sweep_jobs,
     identified_campaign_command,
+    normalize_sweep_params,
     parse_args,
+    publish_status,
+    rebase_in_progress,
     result_is_complete,
+    run_heartbeat,
+    run_loop,
+    run_once,
     status_fingerprint,
     template_definitions,
     validate_command,
-    normalize_sweep_params,
 )
 
 
@@ -187,3 +201,380 @@ def test_feature_branch_temperature_outside_range_is_rejected():
     )
     assert validated is None
     assert "temperatures must be in [0.0, 2.0]" in error
+
+
+def _git(repo: Path, *args: str) -> str:
+    completed = subprocess.run(
+        [watchdog_mod.GIT_BIN, *args],
+        cwd=str(repo),
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    return completed.stdout.strip()
+
+
+def _init_watchdog_repos(tmp_path: Path) -> tuple[Path, Path, Path]:
+    """Create a bare origin and two clones (local + remote_actor) on main."""
+    origin = tmp_path / "origin.git"
+    origin.mkdir()
+    _git(origin, "init", "--bare")
+    _git(origin, "symbolic-ref", "HEAD", "refs/heads/main")
+
+    local = tmp_path / "local"
+    local.mkdir()
+    _git(local, "init")
+    _git(local, "checkout", "-b", "main")
+    _git(local, "config", "user.name", "Test")
+    _git(local, "config", "user.email", "test@example.com")
+    _git(local, "remote", "add", "origin", str(origin))
+
+    results = local / "experiments" / "results"
+    results.mkdir(parents=True)
+    (local / "README.md").write_text("base readme\n", encoding="utf-8")
+    (local / STATUS_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T18:00:00+00:00", "jobs": [], "problems": []}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (local / QUEUE_RELATIVE).write_text(
+        json.dumps({"commands": [{"id": "base-cmd", "status": "done"}]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (local / HEARTBEAT_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T18:00:00+00:00", "last_cycle_ok": True}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _git(local, "add", ".")
+    _git(local, "commit", "-m", "Initial watchdog files")
+    _git(local, "push", "-u", "origin", "main")
+
+    remote_actor = tmp_path / "remote_actor"
+    _git(tmp_path, "clone", str(origin), str(remote_actor))
+    _git(remote_actor, "config", "user.name", "Remote")
+    _git(remote_actor, "config", "user.email", "remote@example.com")
+    return origin, local, remote_actor
+
+
+def test_publish_status_fetches_and_rebases_when_origin_moves_ahead(tmp_path: Path):
+    origin, local, remote_actor = _init_watchdog_repos(tmp_path)
+
+    # Remote pushes a new command to command_queue.json.
+    remote_queue = {
+        "commands": [
+            {"id": "base-cmd", "status": "done"},
+            {"id": "overnight-1", "template": "status_only", "status": "pending"},
+        ]
+    }
+    (remote_actor / QUEUE_RELATIVE).write_text(
+        json.dumps(remote_queue, indent=2) + "\n", encoding="utf-8"
+    )
+    _git(remote_actor, "add", str(QUEUE_RELATIVE))
+    _git(remote_actor, "commit", "-m", "Queue overnight command")
+    _git(remote_actor, "push", "origin", "main")
+
+    # Local writes a new status + heartbeat without having pulled first.
+    local_status = {"timestamp": "2026-12-31T20:05:00+00:00", "jobs": [], "problems": []}
+    local_hb = {"timestamp": "2026-12-31T20:05:00+00:00", "last_cycle_ok": True}
+    (local / STATUS_RELATIVE).write_text(
+        json.dumps(local_status, indent=2) + "\n", encoding="utf-8"
+    )
+    (local / HEARTBEAT_RELATIVE).write_text(
+        json.dumps(local_hb, indent=2) + "\n", encoding="utf-8"
+    )
+
+    publish_status(
+        local,
+        local / STATUS_RELATIVE,
+        extra_paths=[local / QUEUE_RELATIVE, local / HEARTBEAT_RELATIVE],
+    )
+
+    assert _git(local, "rev-parse", "HEAD") == _git(origin, "rev-parse", "main")
+    pushed_queue = json.loads(_git(origin, "show", f"main:{QUEUE_RELATIVE}"))
+    pushed_status = json.loads(_git(origin, "show", f"main:{STATUS_RELATIVE}"))
+    pushed_hb = json.loads(_git(origin, "show", f"main:{HEARTBEAT_RELATIVE}"))
+    assert [c["id"] for c in pushed_queue["commands"]] == ["base-cmd", "overnight-1"]
+    assert pushed_status["timestamp"] == "2026-12-31T20:05:00+00:00"
+    assert pushed_hb["timestamp"] == "2026-12-31T20:05:00+00:00"
+
+
+def test_publish_status_auto_resolves_queue_remote_and_status_local_conflicts(tmp_path: Path):
+    origin, local, remote_actor = _init_watchdog_repos(tmp_path)
+
+    # Both remote and local modify queue, status, and heartbeat to force conflicts on all three.
+    (remote_actor / QUEUE_RELATIVE).write_text(
+        json.dumps({"commands": [{"id": "remote-queue-wins", "status": "pending"}]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (remote_actor / STATUS_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T19:00:00+00:00", "source": "remote"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (remote_actor / HEARTBEAT_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T19:00:00+00:00", "source": "remote"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    _git(remote_actor, "add", ".")
+    _git(remote_actor, "commit", "-m", "Remote conflicting update")
+    _git(remote_actor, "push", "origin", "main")
+
+    (local / QUEUE_RELATIVE).write_text(
+        json.dumps({"commands": [{"id": "local-queue-loses", "status": "done"}]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (local / STATUS_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T20:05:00+00:00", "source": "local"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (local / HEARTBEAT_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T20:05:00+00:00", "source": "local"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    publish_status(
+        local,
+        local / STATUS_RELATIVE,
+        extra_paths=[local / QUEUE_RELATIVE, local / HEARTBEAT_RELATIVE],
+    )
+
+    assert not rebase_in_progress(local)
+    assert _git(local, "rev-parse", "HEAD") == _git(origin, "rev-parse", "main")
+    pushed_queue = json.loads(_git(origin, "show", f"main:{QUEUE_RELATIVE}"))
+    pushed_status = json.loads(_git(origin, "show", f"main:{STATUS_RELATIVE}"))
+    pushed_hb = json.loads(_git(origin, "show", f"main:{HEARTBEAT_RELATIVE}"))
+    assert pushed_queue["commands"][0]["id"] == "remote-queue-wins"
+    assert pushed_status["source"] == "local"
+    assert pushed_hb["source"] == "local"
+
+
+def test_publish_status_recovers_from_rejected_push_race(tmp_path: Path, monkeypatch):
+    origin, local, remote_actor = _init_watchdog_repos(tmp_path)
+
+    (local / QUEUE_RELATIVE).write_text(
+        json.dumps({"commands": [{"id": "local-stale", "status": "done"}]}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (local / STATUS_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T20:05:00+00:00", "source": "local-race"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    real_run_command = watchdog_mod.run_command
+    push_calls = {"count": 0}
+
+    def racing_run_command(command, *, cwd, check=True, env=None):
+        if len(command) >= 2 and command[1] == "push":
+            push_calls["count"] += 1
+            if push_calls["count"] == 1:
+                # Inject a remote commit right before the first git push so git rejects it.
+                (remote_actor / QUEUE_RELATIVE).write_text(
+                    json.dumps(
+                        {"commands": [{"id": "race-remote-cmd", "status": "pending"}]},
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                (remote_actor / STATUS_RELATIVE).write_text(
+                    json.dumps(
+                        {"timestamp": "2026-12-31T20:04:59+00:00", "source": "remote-race"},
+                        indent=2,
+                    )
+                    + "\n",
+                    encoding="utf-8",
+                )
+                _git(remote_actor, "add", ".")
+                _git(remote_actor, "commit", "-m", "Race commit on origin")
+                _git(remote_actor, "push", "origin", "main")
+        return real_run_command(command, cwd=cwd, check=check, env=env)
+
+    monkeypatch.setattr(watchdog_mod, "run_command", racing_run_command)
+
+    publish_status(
+        local,
+        local / STATUS_RELATIVE,
+        extra_paths=[local / QUEUE_RELATIVE, local / HEARTBEAT_RELATIVE],
+    )
+
+    assert push_calls["count"] == 2
+    assert not rebase_in_progress(local)
+    assert _git(local, "rev-parse", "HEAD") == _git(origin, "rev-parse", "main")
+    pushed_queue = json.loads(_git(origin, "show", f"main:{QUEUE_RELATIVE}"))
+    pushed_status = json.loads(_git(origin, "show", f"main:{STATUS_RELATIVE}"))
+    assert pushed_queue["commands"][0]["id"] == "race-remote-cmd"
+    assert pushed_status["source"] == "local-race"
+
+
+def test_publish_status_aborts_cleanly_on_non_watchdog_conflict(tmp_path: Path):
+    _origin, local, remote_actor = _init_watchdog_repos(tmp_path)
+
+    (remote_actor / "README.md").write_text("remote readme\n", encoding="utf-8")
+    _git(remote_actor, "add", "README.md")
+    _git(remote_actor, "commit", "-m", "Remote README change")
+    _git(remote_actor, "push", "origin", "main")
+
+    (local / "README.md").write_text("local readme\n", encoding="utf-8")
+    _git(local, "add", "README.md")
+    _git(local, "commit", "-m", "Local README change")
+
+    (local / STATUS_RELATIVE).write_text(
+        json.dumps({"timestamp": "2026-12-31T20:05:00+00:00"}, indent=2) + "\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(RuntimeError, match="README.md"):
+        publish_status(local, local / STATUS_RELATIVE)
+
+    assert not rebase_in_progress(local)
+
+
+def test_run_once_records_squeue_and_push_failures_without_crashing(tmp_path: Path, monkeypatch):
+    _origin, local, _remote_actor = _init_watchdog_repos(tmp_path)
+
+    def broken_squeue(repo, user):
+        raise RuntimeError("slurmctld unreachable")
+
+    def broken_push(*args, **kwargs):
+        raise RuntimeError("network unreachable")
+
+    monkeypatch.setattr(watchdog_mod, "parse_squeue", broken_squeue)
+    monkeypatch.setattr(watchdog_mod, "publish_status", broken_push)
+
+    args = parse_args(["--once", "--push", "--enable-commands"])
+    status = run_once(args, local)
+
+    kinds = {problem["kind"] for problem in status["problems"]}
+    assert "squeue_error" in kinds
+    assert "git_push_error" in kinds
+    assert status["squeue_ok"] is False
+
+    saved_status = json.loads((local / STATUS_RELATIVE).read_text(encoding="utf-8"))
+    saved_hb = json.loads((local / HEARTBEAT_RELATIVE).read_text(encoding="utf-8"))
+    assert "git_push_error" in {p["kind"] for p in saved_status["problems"]}
+    assert saved_hb["last_cycle_ok"] is False
+    assert "network unreachable" in saved_hb["last_error"]
+
+
+def test_deferred_sweep_stays_pending_when_jobs_running(tmp_path: Path, monkeypatch):
+    _origin, local, _remote_actor = _init_watchdog_repos(tmp_path)
+    (local / QUEUE_RELATIVE).write_text(
+        json.dumps(
+            {
+                "commands": [
+                    {
+                        "id": "wait-cmd-1",
+                        "template": "run_sweep",
+                        "params": {
+                            "model": "Qwen/Qwen3-0.6B",
+                            "modes": ["all-hot"],
+                            "allow_parallel": False,
+                        },
+                        "requested_at": "2026-12-31T20:00:00+00:00",
+                        "status": "pending",
+                    }
+                ]
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        watchdog_mod,
+        "parse_squeue",
+        lambda repo, user: [{"job_id": "99", "name": "live-job", "state": "RUNNING", "elapsed": "1:00", "node": "lambda1", "reason": "None", "partition": "all"}],
+    )
+    args = parse_args(["--once", "--enable-commands"])
+    run_once(args, local)
+
+    queue_after = json.loads((local / QUEUE_RELATIVE).read_text(encoding="utf-8"))
+    assert queue_after["commands"][0]["status"] == "pending"
+
+
+def test_heartbeat_defaults_and_loop_survives_unexpected_exception(tmp_path: Path, monkeypatch):
+    args = parse_args([])
+    assert args.heartbeat_seconds == DEFAULT_HEARTBEAT_SECONDS == 5 * 60
+    assert args.heartbeat_path == HEARTBEAT_RELATIVE
+
+    _origin, local, _remote_actor = _init_watchdog_repos(tmp_path)
+    clock = {"now": 0.0}
+    calls = {"cycles": 0, "heartbeats": 0}
+
+    def fake_monotonic():
+        return clock["now"]
+
+    def fake_sleep(seconds):
+        clock["now"] += seconds
+
+    def flaky_run_once(a, r, *, force_heartbeat_push=True):
+        calls["cycles"] += 1
+        if calls["cycles"] == 1:
+            raise RuntimeError("boom in cycle 1")
+        return {"timestamp": "2027-01-01T12:00:00+00:00", "problems": []}
+
+    def tracked_heartbeat(a, r, **kwargs):
+        calls["heartbeats"] += 1
+        return run_heartbeat(a, r, **kwargs)
+
+    monkeypatch.setattr(watchdog_mod, "run_once", flaky_run_once)
+    monkeypatch.setattr(watchdog_mod, "run_heartbeat", tracked_heartbeat)
+
+    loop_args = parse_args(["--interval-seconds", "1200", "--heartbeat-seconds", "300", "--dry-run"])
+    run_loop(
+        loop_args,
+        local,
+        max_cycles=2,
+        sleep_fn=fake_sleep,
+        monotonic_fn=fake_monotonic,
+    )
+
+    assert calls["cycles"] == 2
+    assert calls["heartbeats"] == 3
+    hb = json.loads((local / HEARTBEAT_RELATIVE).read_text(encoding="utf-8"))
+    assert hb["timestamp"]
+    assert hb["heartbeat_seconds"] == 300
+
+
+def test_run_once_survives_command_execution_and_malformed_queue_errors(tmp_path: Path, monkeypatch):
+    _origin, local, _remote_actor = _init_watchdog_repos(tmp_path)
+    monkeypatch.setattr(watchdog_mod, "parse_squeue", lambda repo, user: [])
+
+    # 1. Malformed JSON in command_queue.json must not crash or overwrite the file.
+    (local / QUEUE_RELATIVE).write_text("{not valid json", encoding="utf-8")
+    args = parse_args(["--once", "--enable-commands"])
+    status = run_once(args, local)
+    assert "queue_read_error" in {p["kind"] for p in status["problems"]}
+    assert (local / QUEUE_RELATIVE).read_text(encoding="utf-8") == "{not valid json"
+
+    # 2. Popen failure during command launch must record error and not raise.
+    (local / QUEUE_RELATIVE).write_text(
+        json.dumps(
+            {
+                "commands": [
+                    {
+                        "id": "exec-fail-1",
+                        "template": "run_sweep",
+                        "params": {
+                            "model": "Qwen/Qwen3-0.6B",
+                            "modes": ["all-hot"],
+                            "allow_parallel": False,
+                        },
+                        "requested_at": "2027-01-01T12:00:00+00:00",
+                        "status": "pending",
+                    }
+                ]
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+    def broken_popen(*a, **kw):
+        raise OSError("cannot spawn process")
+
+    monkeypatch.setattr(watchdog_mod.subprocess, "Popen", broken_popen)
+    status2 = run_once(args, local)
+    assert "command_execution_error" in {p["kind"] for p in status2["problems"]}
+    queue_after = json.loads((local / QUEUE_RELATIVE).read_text(encoding="utf-8"))
+    assert queue_after["commands"][0]["status"] == "failed"
