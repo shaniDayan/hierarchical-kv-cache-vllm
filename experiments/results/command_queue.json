@@ -383,6 +383,56 @@
       "requested_at": "2026-12-31T18:04:00+00:00",
       "status": "pending",
       "template": "run_sweep"
+    },
+    {
+      "id": "load150-06b",
+      "template": "run_sweep",
+      "params": {
+        "model": "Qwen/Qwen3-0.6B",
+        "temperatures": [
+          0.0
+        ],
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "warm_pool_blocks": [
+          1024
+        ],
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 150,
+        "allow_parallel": false
+      },
+      "requested_at": "2027-01-01T22:53:00+00:00",
+      "status": "pending"
+    },
+    {
+      "id": "load150-17b",
+      "template": "run_sweep",
+      "params": {
+        "model": "Qwen/Qwen3-1.7B",
+        "temperatures": [
+          0.0
+        ],
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "warm_pool_blocks": [
+          1024
+        ],
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 150,
+        "allow_parallel": false
+      },
+      "requested_at": "2027-01-01T22:53:00+00:00",
+      "status": "pending"
     }
   ]
 }
