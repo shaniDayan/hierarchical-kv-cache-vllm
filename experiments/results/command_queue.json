@@ -386,53 +386,53 @@
     },
     {
       "id": "load150-06b",
-      "template": "run_sweep",
       "params": {
-        "model": "Qwen/Qwen3-0.6B",
-        "temperatures": [
-          0.0
-        ],
-        "modes": [
-          "all-hot",
-          "mixed-int8"
-        ],
-        "warm_pool_blocks": [
-          1024
-        ],
+        "allow_parallel": false,
         "branches": [
           "main"
         ],
         "cold_pool_blocks": 0,
         "max_sessions": 150,
-        "allow_parallel": false
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
       },
       "requested_at": "2027-01-01T22:53:00+00:00",
-      "status": "pending"
+      "status": "pending",
+      "template": "run_sweep"
     },
     {
       "id": "load150-17b",
-      "template": "run_sweep",
       "params": {
-        "model": "Qwen/Qwen3-1.7B",
-        "temperatures": [
-          0.0
-        ],
-        "modes": [
-          "all-hot",
-          "mixed-int8"
-        ],
-        "warm_pool_blocks": [
-          1024
-        ],
+        "allow_parallel": false,
         "branches": [
           "main"
         ],
         "cold_pool_blocks": 0,
         "max_sessions": 150,
-        "allow_parallel": false
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
       },
       "requested_at": "2027-01-01T22:53:00+00:00",
-      "status": "pending"
+      "status": "pending",
+      "template": "run_sweep"
     }
   ]
 }
