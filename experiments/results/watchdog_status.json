@@ -1,10 +1,83 @@
 {
   "auto_restart_enabled": false,
   "command_action": {
-    "executed": null,
-    "mode": "disabled",
+    "executed": {
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int8.json",
+      "finished_at": null,
+      "id": "overnight-06b-temp-curve",
+      "outcome": "running",
+      "reason": "campaign launched",
+      "started_at": "2027-01-01T11:23:05+00:00",
+      "template": "run_sweep"
+    },
+    "mode": "execute",
     "rejected": [],
-    "would_execute": null
+    "would_execute": {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int8.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int8.json"
+      ],
+      "id": "overnight-06b-temp-curve",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.3,
+          0.5,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.3,
+          0.5,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    }
   },
   "command_decisions": [
     {
@@ -20,6 +93,820 @@
       "status": "done",
       "template": "status_only",
       "validated_params": {}
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int8.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int8.json"
+      ],
+      "id": "overnight-06b-temp-curve",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.3,
+          0.5,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.3,
+          0.5,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p5_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p5_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_mixed_int8.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p5_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p5_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_mixed_int8.json"
+      ],
+      "id": "overnight-17b-temp-curve",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.3,
+          0.5,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p5_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "all-hot",
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.3,
+          0.5,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_mixed_int4.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_mixed_int4.json"
+      ],
+      "id": "overnight-06b-temp07-repeat",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "all-hot",
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "all-hot",
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_mixed_int4.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-all-hot-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_all_hot.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_mixed_int4.json"
+      ],
+      "id": "overnight-17b-temp07-repeat",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "all-hot",
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "all-hot",
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold1024/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold1024/main_mixed_int4.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold1024/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold1024/main_mixed_int4.json"
+      ],
+      "id": "overnight-06b-cold-temp07",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 1024,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold1024"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 1024,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold1024/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold1024/main_mixed_int4.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold1024/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 1024 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold1024/main_mixed_int4.json"
+      ],
+      "id": "overnight-17b-cold-temp07",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 1024,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold1024"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 1024,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int8",
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-uniform-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode uniform-int8 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_uniform_int8.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-uniform-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode uniform-int8 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/main_uniform_int8.json"
+      ],
+      "id": "overnight-06b-uniform-temp07",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "uniform-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "uniform-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-uniform-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode uniform-int8 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_uniform_int8.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-uniform-int8-t0p7-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode uniform-int8 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_uniform_int8.json"
+      ],
+      "id": "overnight-17b-uniform-temp07",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "uniform-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "uniform-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w512 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 512 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm512_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w1536 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1536 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1536_cold0/main_mixed_int8.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w512 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 512 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm512_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p7-w1536 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1536 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1536_cold0/main_mixed_int8.json"
+      ],
+      "id": "overnight-06b-temp07-warm",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          512,
+          1536
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1536_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm512_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          512,
+          1536
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w512 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 512 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm512_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w1536 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1536 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1536_cold0/main_mixed_int8.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w512 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 512 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm512_cold0/main_mixed_int8.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int8-t0p7-w1536 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1536 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.7 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1536_cold0/main_mixed_int8.json"
+      ],
+      "id": "overnight-17b-temp07-warm",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          512,
+          1536
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1536_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm512_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          512,
+          1536
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "/home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_multiturn_branch_sweep.py --branches feature/cold-cpu-restore feature/overlap-demotion feature/recency-window feature/shared-warm-prefix --modes mixed-int8 --model Qwen/Qwen3-0.6B --warm-pool-blocks 1024 --cold-pool-blocks 0 --max-sessions 200 --result-dir /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0 --overlay-prompt-fix --max-parallel-jobs 3 --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --repo-root /home/shani.dayan/kv_cache_project --temperature 0.7",
+      "command_lines": [
+        "/home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_multiturn_branch_sweep.py --branches feature/cold-cpu-restore feature/overlap-demotion feature/recency-window feature/shared-warm-prefix --modes mixed-int8 --model Qwen/Qwen3-0.6B --warm-pool-blocks 1024 --cold-pool-blocks 0 --max-sessions 200 --result-dir /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0 --overlay-prompt-fix --max-parallel-jobs 3 --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --repo-root /home/shani.dayan/kv_cache_project --temperature 0.7"
+      ],
+      "id": "overnight-06b-branches-temp07",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "feature/cold-cpu-restore",
+          "feature/overlap-demotion",
+          "feature/recency-window",
+          "feature/shared-warm-prefix"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "feature/cold-cpu-restore",
+          "feature/overlap-demotion",
+          "feature/recency-window",
+          "feature/shared-warm-prefix"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "/home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_multiturn_branch_sweep.py --branches feature/cold-cpu-restore feature/overlap-demotion feature/recency-window feature/shared-warm-prefix --modes mixed-int8 --model Qwen/Qwen3-1.7B --warm-pool-blocks 1024 --cold-pool-blocks 0 --max-sessions 200 --result-dir /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0 --overlay-prompt-fix --max-parallel-jobs 3 --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --repo-root /home/shani.dayan/kv_cache_project --temperature 0.7",
+      "command_lines": [
+        "/home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_multiturn_branch_sweep.py --branches feature/cold-cpu-restore feature/overlap-demotion feature/recency-window feature/shared-warm-prefix --modes mixed-int8 --model Qwen/Qwen3-1.7B --warm-pool-blocks 1024 --cold-pool-blocks 0 --max-sessions 200 --result-dir /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0 --overlay-prompt-fix --max-parallel-jobs 3 --account proj-27w --exclude lambda2 --constraint gpu_mem:12GB --repo-root /home/shani.dayan/kv_cache_project --temperature 0.7"
+      ],
+      "id": "overnight-17b-branches-temp07",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "feature/cold-cpu-restore",
+          "feature/overlap-demotion",
+          "feature/recency-window",
+          "feature/shared-warm-prefix"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "feature/cold-cpu-restore",
+          "feature/overlap-demotion",
+          "feature/recency-window",
+          "feature/shared-warm-prefix"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int8"
+        ],
+        "temperatures": [
+          0.7
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int4.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int4.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int4.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int4-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int4.json"
+      ],
+      "id": "overnight-06b-int4-temp-curve",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.3,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-0.6B",
+        "modes": [
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.3,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
+    },
+    {
+      "allowed": true,
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_mixed_int4.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_mixed_int4.json",
+      "command_lines": [
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_mixed_int4.json",
+        "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-1.7B-mixed-int4-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int4 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-1.7B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_mixed_int4.json"
+      ],
+      "id": "overnight-17b-int4-temp-curve",
+      "launches_campaign": true,
+      "params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.3,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      },
+      "reason": "allowlisted and ready",
+      "requested_at": "2026-12-31T18:04:00+00:00",
+      "result_dirs": [
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0",
+        "/home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0"
+      ],
+      "skipped_existing": [],
+      "status": "pending",
+      "template": "run_sweep",
+      "validated_params": {
+        "allow_parallel": false,
+        "branches": [
+          "main"
+        ],
+        "cold_pool_blocks": 0,
+        "max_sessions": 200,
+        "model": "Qwen/Qwen3-1.7B",
+        "modes": [
+          "mixed-int4"
+        ],
+        "temperatures": [
+          0.3,
+          1.0
+        ],
+        "warm_pool_blocks": [
+          1024
+        ]
+      }
     }
   ],
   "command_execution_enabled": true,
@@ -32,6 +919,15 @@
       "reason": "status refreshed",
       "started_at": "2026-12-31T15:04:16+00:00",
       "template": "status_only"
+    },
+    {
+      "command_line": "srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p3-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.3 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t0p5-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 0.5 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-all-hot-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode all-hot --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_all_hot.json | srun --partition=all --gres=gpu:1 --time=24:00:00 --mem=32G --cpus-per-task=2 --job-name=q-Qwen3-0.6B-mixed-int8-t1p0-w1024 --chdir=/home/shani.dayan/kv_cache_project --ntasks=1 --export=ALL --account=proj-27w --exclude=lambda2 --constraint=gpu_mem:12GB /home/shani.dayan/miniforge3/envs/vllm024/bin/python /home/shani.dayan/kv_cache_project/experiments/scripts/run_gsm8k_multiturn_replay.py --kv-mode mixed --warm-dtype int8 --warm-pool-blocks 1024 --demotion-start-utilization 0.70 --demotion-stop-utilization 0.55 --model Qwen/Qwen3-0.6B --dataset /home/shani.dayan/kv_cache_project/datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl --total-kv-budget-bytes 3758096384 --min-session-start-gap 0 --max-sessions 200 --time-scale 1.0 --timeout 7200 --temperature 1 --cold-pool-blocks 0 --result-json /home/shani.dayan/kv_cache_project/experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int8.json",
+      "finished_at": null,
+      "id": "overnight-06b-temp-curve",
+      "outcome": "running",
+      "reason": "campaign launched",
+      "started_at": "2027-01-01T11:23:05+00:00",
+      "template": "run_sweep"
     }
   ],
   "command_queue": {
@@ -45,6 +941,366 @@
         "started_at": "2026-12-31T15:04:16+00:00",
         "status": "done",
         "template": "status_only"
+      },
+      {
+        "id": "overnight-06b-temp-curve",
+        "outcome": "campaign launched",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-0.6B",
+          "modes": [
+            "all-hot",
+            "mixed-int8"
+          ],
+          "temperatures": [
+            0.3,
+            0.5,
+            1.0
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "started_at": "2027-01-01T11:23:05+00:00",
+        "status": "running",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-17b-temp-curve",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-1.7B",
+          "modes": [
+            "all-hot",
+            "mixed-int8"
+          ],
+          "temperatures": [
+            0.3,
+            0.5,
+            1.0
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-06b-temp07-repeat",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-0.6B",
+          "modes": [
+            "all-hot",
+            "mixed-int8",
+            "mixed-int4"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-17b-temp07-repeat",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-1.7B",
+          "modes": [
+            "all-hot",
+            "mixed-int8",
+            "mixed-int4"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-06b-cold-temp07",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 1024,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-0.6B",
+          "modes": [
+            "mixed-int8",
+            "mixed-int4"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-17b-cold-temp07",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 1024,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-1.7B",
+          "modes": [
+            "mixed-int8",
+            "mixed-int4"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-06b-uniform-temp07",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-0.6B",
+          "modes": [
+            "uniform-int8"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-17b-uniform-temp07",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-1.7B",
+          "modes": [
+            "uniform-int8"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-06b-temp07-warm",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-0.6B",
+          "modes": [
+            "mixed-int8"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            512,
+            1536
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-17b-temp07-warm",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-1.7B",
+          "modes": [
+            "mixed-int8"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            512,
+            1536
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-06b-branches-temp07",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "feature/cold-cpu-restore",
+            "feature/overlap-demotion",
+            "feature/recency-window",
+            "feature/shared-warm-prefix"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-0.6B",
+          "modes": [
+            "mixed-int8"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-17b-branches-temp07",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "feature/cold-cpu-restore",
+            "feature/overlap-demotion",
+            "feature/recency-window",
+            "feature/shared-warm-prefix"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-1.7B",
+          "modes": [
+            "mixed-int8"
+          ],
+          "temperatures": [
+            0.7
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-06b-int4-temp-curve",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-0.6B",
+          "modes": [
+            "mixed-int4"
+          ],
+          "temperatures": [
+            0.3,
+            1.0
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
+      },
+      {
+        "id": "overnight-17b-int4-temp-curve",
+        "params": {
+          "allow_parallel": false,
+          "branches": [
+            "main"
+          ],
+          "cold_pool_blocks": 0,
+          "max_sessions": 200,
+          "model": "Qwen/Qwen3-1.7B",
+          "modes": [
+            "mixed-int4"
+          ],
+          "temperatures": [
+            0.3,
+            1.0
+          ],
+          "warm_pool_blocks": [
+            1024
+          ]
+        },
+        "requested_at": "2026-12-31T18:04:00+00:00",
+        "status": "pending",
+        "template": "run_sweep"
       }
     ]
   },
@@ -81,90 +1337,92 @@
   },
   "dry_run": false,
   "executed_command_ids": [
+    "overnight-06b-temp-curve",
     "status-only-enable-commands-20261231"
   ],
   "git": {
-    "ahead": 0,
+    "ahead": 1,
     "behind": 0,
     "branch": "main",
-    "head": "4307cb73f73a92cebea29d7674754bcd051b41ff",
-    "origin_main": "4307cb73f73a92cebea29d7674754bcd051b41ff",
-    "push_blocked": false,
-    "push_blocked_reason": ""
+    "head": "a903192e5786f9b4f5f7d1f401536d219a9a6c21",
+    "origin_main": "8155094d483539ffd02266bde9d823182e56ed02",
+    "push_blocked": true,
+    "push_blocked_reason": ": remote: warning: File experiments/results/promptfix_cold/gsm8k_multiturn_cold_enabled_pool1024_warm512_start070_stop055/mixed_int8.log is 54.48 MB; this is larger than GitHub's recommended maximum file size of 50.00 MB         remote: error: Trace: 0d4130365e4dc1d7cbc795fd3dc0d86420437c2047068e101092626e2ddff91e         remote: error: See https://gh.io/lfs for more information.         remote: error: File experiments/results/promptfix_cold/gsm8k_multiturn_cold_enabled_pool1024_warm512_start070"
   },
   "hostname": "lambda",
   "identified_restarts": [],
   "jobs": [],
+  "last_campaign_launch_at": "2027-01-01T11:23:05+00:00",
   "newest_files": {
     "logs": [
       {
-        "age_seconds": 878,
+        "age_seconds": 14,
+        "mtime": "2027-01-01T11:22:50+00:00",
+        "path": "experiments/results/watchdog.nohup.log",
+        "size_bytes": 22
+      },
+      {
+        "age_seconds": 63158,
         "mtime": "2026-12-31T17:50:27+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix/combined_campaign.log",
         "size_bytes": 58523
       },
       {
-        "age_seconds": 898,
+        "age_seconds": 63178,
         "mtime": "2026-12-31T17:50:07+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-1.7B/mixed_int4_temp0p0.log",
         "size_bytes": 5993164
       },
       {
-        "age_seconds": 899,
+        "age_seconds": 63179,
         "mtime": "2026-12-31T17:50:06+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-1.7B/mixed_int8_temp0p7.log",
         "size_bytes": 6814158
       },
       {
-        "age_seconds": 899,
+        "age_seconds": 63179,
         "mtime": "2026-12-31T17:50:06+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-1.7B/mixed_int4_temp0p7.log",
         "size_bytes": 7165679
       },
       {
-        "age_seconds": 1174,
-        "mtime": "2026-12-31T17:45:31+00:00",
-        "path": "experiments/results/watchdog.nohup.log",
-        "size_bytes": 1557
-      },
-      {
-        "age_seconds": 5461,
+        "age_seconds": 67741,
         "mtime": "2026-12-31T16:34:04+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-1.7B/mixed_int8_temp0p0.log",
         "size_bytes": 7009301
       },
       {
-        "age_seconds": 5461,
+        "age_seconds": 67741,
         "mtime": "2026-12-31T16:34:04+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-1.7B/all_hot_temp0p0.log",
         "size_bytes": 3492624
       },
       {
-        "age_seconds": 5461,
+        "age_seconds": 67741,
         "mtime": "2026-12-31T16:34:04+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-1.7B/all_hot_temp0p7.log",
         "size_bytes": 3559723
       },
       {
-        "age_seconds": 10032,
+        "age_seconds": 72312,
         "mtime": "2026-12-31T15:17:53+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-0.6B/mixed_int8_temp0p7.log",
         "size_bytes": 5017713
       },
       {
-        "age_seconds": 10034,
+        "age_seconds": 72314,
         "mtime": "2026-12-31T15:17:51+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-0.6B/mixed_int4_temp0p7.log",
         "size_bytes": 4849162
       },
       {
-        "age_seconds": 10037,
+        "age_seconds": 72317,
         "mtime": "2026-12-31T15:17:48+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-0.6B/mixed_int4_temp0p0.log",
         "size_bytes": 4445378
       },
       {
-        "age_seconds": 14658,
+        "age_seconds": 76938,
         "mtime": "2026-12-31T14:00:46+00:00",
         "path": "experiments/results/promptfix_temp/Qwen_Qwen3-0.6B/mixed_int8_temp0p0.log",
         "size_bytes": 5081631
@@ -172,81 +1430,87 @@
     ],
     "state_files": [
       {
-        "age_seconds": 1206,
-        "mtime": "2026-12-31T17:44:59+00:00",
+        "age_seconds": 20,
+        "mtime": "2027-01-01T11:22:45+00:00",
         "path": "experiments/results/watchdog_status.json",
-        "size_bytes": 9159
+        "size_bytes": 8520
       },
       {
-        "age_seconds": 19314,
+        "age_seconds": 81594,
         "mtime": "2026-12-31T12:43:11+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix_branches/campaigns_state.json",
         "size_bytes": 452
       },
       {
-        "age_seconds": 19316,
+        "age_seconds": 81596,
         "mtime": "2026-12-31T12:43:09+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix_branches/branch_sweep_state.json",
         "size_bytes": 4912
       },
       {
-        "age_seconds": 37668,
+        "age_seconds": 99948,
         "mtime": "2026-12-31T07:37:16+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix_branches/campaigns_state.json",
         "size_bytes": 436
       },
       {
-        "age_seconds": 37669,
+        "age_seconds": 99949,
         "mtime": "2026-12-31T07:37:15+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix_branches/branch_sweep_state.json",
         "size_bytes": 4720
       },
       {
-        "age_seconds": 74064,
+        "age_seconds": 136345,
         "mtime": "2026-12-30T21:30:40+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix/campaigns_state.json",
         "size_bytes": 1048
       },
       {
-        "age_seconds": 74066,
+        "age_seconds": 136346,
         "mtime": "2026-12-30T21:30:38+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm1536_promptfix/branch_sweep_state.json",
         "size_bytes": 914
       },
       {
-        "age_seconds": 78660,
+        "age_seconds": 140940,
         "mtime": "2026-12-30T20:14:05+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm512_promptfix/branch_sweep_state.json",
         "size_bytes": 912
       },
       {
-        "age_seconds": 83250,
+        "age_seconds": 145531,
         "mtime": "2026-12-30T18:57:34+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix/branch_sweep_state.json",
         "size_bytes": 1566
       },
       {
-        "age_seconds": 138172,
+        "age_seconds": 200452,
         "mtime": "2026-12-30T03:42:13+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix/campaigns_state.json",
         "size_bytes": 1096
       },
       {
-        "age_seconds": 138173,
+        "age_seconds": 200453,
         "mtime": "2026-12-30T03:42:12+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm1536_Qwen_Qwen3-1.7B_promptfix/branch_sweep_state.json",
         "size_bytes": 946
       },
       {
-        "age_seconds": 142770,
+        "age_seconds": 205050,
         "mtime": "2026-12-30T02:25:35+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm512_Qwen_Qwen3-1.7B_promptfix/branch_sweep_state.json",
         "size_bytes": 944
       }
     ]
   },
-  "problems": [],
+  "problems": [
+    {
+      "ahead": 1,
+      "kind": "git_push_blocked",
+      "reason": ": remote: warning: File experiments/results/promptfix_cold/gsm8k_multiturn_cold_enabled_pool1024_warm512_start070_stop055/mixed_int8.log is 54.48 MB; this is larger than GitHub's recommended maximum file size of 50.00 MB         remote: error: Trace: 0d4130365e4dc1d7cbc795fd3dc0d86420437c2047068e101092626e2ddff91e         remote: error: See https://gh.io/lfs for more information.         remote: error: File experiments/results/promptfix_cold/gsm8k_multiturn_cold_enabled_pool1024_warm512_start070"
+    }
+  ],
   "restarts_attempted": [],
-  "timestamp": "2026-12-31T18:05:05+00:00",
+  "timestamp": "2027-01-01T11:23:05+00:00",
   "user": "shani.dayan"
 }
