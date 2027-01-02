@@ -467,8 +467,9 @@
       "template": "run_sweep"
     },
     {
+      "finished_at": "2027-01-02T17:18:58+00:00",
       "id": "retry-06b-temp05",
-      "outcome": "campaign launched",
+      "outcome": "completed 2/2 runs; all results published",
       "params": {
         "allow_parallel": false,
         "branches": [
@@ -490,11 +491,12 @@
       },
       "requested_at": "2027-01-02T16:00:00+00:00",
       "started_at": "2027-01-02T15:58:12+00:00",
-      "status": "running",
+      "status": "done",
       "template": "run_sweep"
     },
     {
       "id": "retry-06b-temp10",
+      "outcome": "campaign launched",
       "params": {
         "allow_parallel": false,
         "branches": [
@@ -515,7 +517,8 @@
         ]
       },
       "requested_at": "2027-01-02T16:00:00+00:00",
-      "status": "pending",
+      "started_at": "2027-01-02T17:18:58+00:00",
+      "status": "running",
       "template": "run_sweep"
     },
     {
