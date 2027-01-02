@@ -425,6 +425,7 @@
     },
     {
       "id": "load150-17b",
+      "outcome": "campaign launched",
       "params": {
         "allow_parallel": false,
         "branches": [
@@ -445,7 +446,8 @@
         ]
       },
       "requested_at": "2027-01-01T22:53:00+00:00",
-      "status": "pending",
+      "started_at": "2027-01-02T08:26:58+00:00",
+      "status": "running",
       "template": "run_sweep"
     }
   ]
