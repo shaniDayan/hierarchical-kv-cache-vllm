@@ -675,3 +675,372 @@ def test_oversized_result_skipped_and_scan_error_survives(tmp_path: Path, monkey
     _git(remote_actor, "pull", "--rebase", "origin", "main")
     assert not (remote_actor / "experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/main_all_hot.json").exists()
 
+
+def _write_complete_result(path: Path, *, selected_sessions: int = 200, accuracy: float = 0.5) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(
+            {
+                "selected_sessions": selected_sessions,
+                "completed_sessions": selected_sessions,
+                "accuracy_exact_match": accuracy,
+                "accuracy": {
+                    "accuracy_exact_match": accuracy,
+                    "exact_matches": int(selected_sessions * accuracy),
+                    "scored_sessions": selected_sessions,
+                },
+                "termination": {"status": "completed", "timed_out": False},
+                "validation": {"passed": True, "errors": []},
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
+
+def test_completion_marking_publishes_and_marks_done_in_one_cycle(tmp_path: Path, monkeypatch):
+    _origin, local, remote_actor = _init_watchdog_repos(tmp_path)
+    monkeypatch.setattr(watchdog_mod, "parse_squeue", lambda repo, user: [])
+    monkeypatch.setattr(watchdog_mod, "active_local_sweep_dirs", lambda dirs: set())
+
+    running_queue = {
+        "commands": [
+            {
+                "id": "sweep-done-test",
+                "template": "run_sweep",
+                "params": {
+                    "model": "Qwen/Qwen3-0.6B",
+                    "branches": ["main"],
+                    "modes": ["all-hot", "mixed-int8"],
+                    "temperatures": [0.5],
+                    "warm_pool_blocks": [1024],
+                    "cold_pool_blocks": 0,
+                    "max_sessions": 200,
+                    "allow_parallel": False,
+                },
+                "requested_at": "2027-01-01T10:00:00+00:00",
+                "started_at": "2027-01-01T10:05:00+00:00",
+                "status": "running",
+                "outcome": "campaign launched",
+            }
+        ]
+    }
+    (local / QUEUE_RELATIVE).write_text(json.dumps(running_queue, indent=2) + "\n", encoding="utf-8")
+    _git(local, "add", str(QUEUE_RELATIVE))
+    _git(local, "commit", "-m", "Add running sweep command")
+    _git(local, "push", "origin", "main")
+
+    # Both result JSONs finish on disk (uncommitted).
+    rdir = local / "experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0"
+    _write_complete_result(rdir / "main_all_hot.json", selected_sessions=200, accuracy=0.41)
+    _write_complete_result(rdir / "main_mixed_int8.json", selected_sessions=200, accuracy=0.42)
+
+    args = parse_args(["--once", "--push", "--pull", "--enable-commands"])
+    status = run_once(args, local)
+
+    # Results must be published and command marked done with finished_at and summary.
+    cmd_after = json.loads((local / QUEUE_RELATIVE).read_text(encoding="utf-8"))["commands"][0]
+    assert cmd_after["status"] == "done"
+    assert cmd_after["finished_at"]
+    assert "2/2" in cmd_after["outcome"]
+    assert "published" in cmd_after["outcome"]
+
+    _git(remote_actor, "pull", "--rebase", "origin", "main")
+    remote_queue = json.loads((remote_actor / QUEUE_RELATIVE).read_text(encoding="utf-8"))
+    assert remote_queue["commands"][0]["status"] == "done"
+    assert (remote_actor / "experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_all_hot.json").is_file()
+    assert (remote_actor / "experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0/main_mixed_int8.json").is_file()
+    assert any(
+        entry.get("id") == "sweep-done-test" and entry.get("outcome") == "done" and entry.get("finished_at")
+        for entry in status["command_history"]
+    )
+
+
+def test_completion_marking_waits_when_job_running_or_unpublished(tmp_path: Path, monkeypatch):
+    _origin, local, _remote_actor = _init_watchdog_repos(tmp_path)
+    monkeypatch.setattr(watchdog_mod, "active_local_sweep_dirs", lambda dirs: set())
+
+    running_queue = {
+        "commands": [
+            {
+                "id": "sweep-wait-test",
+                "template": "run_sweep",
+                "params": {
+                    "model": "Qwen/Qwen3-0.6B",
+                    "branches": ["main"],
+                    "modes": ["all-hot"],
+                    "temperatures": [0.5],
+                    "warm_pool_blocks": [1024],
+                    "cold_pool_blocks": 0,
+                    "max_sessions": 200,
+                    "allow_parallel": False,
+                },
+                "requested_at": "2027-01-01T10:00:00+00:00",
+                "started_at": "2027-01-01T10:05:00+00:00",
+                "status": "running",
+                "outcome": "campaign launched",
+            }
+        ]
+    }
+    (local / QUEUE_RELATIVE).write_text(json.dumps(running_queue, indent=2) + "\n", encoding="utf-8")
+
+    # 1. Active Slurm job keeps command running even with no result yet.
+    monkeypatch.setattr(
+        watchdog_mod,
+        "parse_squeue",
+        lambda repo, user: [
+            {
+                "job_id": "42",
+                "name": "q-Qwen3-0.6B-all-hot-t0p5-w1024",
+                "state": "RUNNING",
+                "elapsed": "5:00",
+                "node": "lambda1",
+                "reason": "None",
+                "partition": "all",
+            }
+        ],
+    )
+    args = parse_args(["--once", "--enable-commands"])
+    run_once(args, local)
+    cmd = json.loads((local / QUEUE_RELATIVE).read_text(encoding="utf-8"))["commands"][0]
+    assert cmd["status"] == "running"
+
+    # 2. Job disappears and result exists on disk, but push fails -> stays running (awaiting publish).
+    rdir = local / "experiments/results/queue_Qwen3-0.6B_temp0p5_warm1024_cold0"
+    _write_complete_result(rdir / "main_all_hot.json")
+    monkeypatch.setattr(watchdog_mod, "parse_squeue", lambda repo, user: [])
+    monkeypatch.setattr(
+        watchdog_mod,
+        "publish_status",
+        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("push rejected")),
+    )
+    push_args = parse_args(["--once", "--push", "--enable-commands"])
+    run_once(push_args, local)
+    cmd2 = json.loads((local / QUEUE_RELATIVE).read_text(encoding="utf-8"))["commands"][0]
+    assert cmd2["status"] == "running"
+    assert "awaiting publish" in cmd2["outcome"]
+
+
+def test_completion_marking_marks_failed_when_no_jobs_and_missing_results(tmp_path: Path, monkeypatch):
+    _origin, local, _remote_actor = _init_watchdog_repos(tmp_path)
+    monkeypatch.setattr(watchdog_mod, "parse_squeue", lambda repo, user: [])
+    monkeypatch.setattr(watchdog_mod, "active_local_sweep_dirs", lambda dirs: set())
+
+    # Includes: (1) partial feature-branch sweep, (2) legacy load150 completed sweep.
+    queue_payload = {
+        "commands": [
+            {
+                "id": "partial-branches",
+                "template": "run_sweep",
+                "params": {
+                    "model": "Qwen/Qwen3-0.6B",
+                    "branches": ["feature/cold-cpu-restore", "feature/shared-warm-prefix"],
+                    "modes": ["mixed-int8"],
+                    "temperatures": [0.7],
+                    "warm_pool_blocks": [1024],
+                    "cold_pool_blocks": 0,
+                    "max_sessions": 200,
+                    "allow_parallel": False,
+                },
+                "started_at": "2027-01-01T10:00:00+00:00",
+                "status": "running",
+                "outcome": "campaign launched",
+            },
+            {
+                "id": "legacy-load150",
+                "template": "run_sweep",
+                "params": {
+                    "model": "Qwen/Qwen3-0.6B",
+                    "branches": ["main"],
+                    "modes": ["all-hot"],
+                    "temperatures": [0.0],
+                    "warm_pool_blocks": [1024],
+                    "cold_pool_blocks": 0,
+                    "max_sessions": 150,
+                    "allow_parallel": False,
+                },
+                "started_at": "2027-01-01T11:00:00+00:00",
+                "status": "running",
+                "outcome": "campaign launched",
+            },
+        ]
+    }
+    (local / QUEUE_RELATIVE).write_text(json.dumps(queue_payload, indent=2) + "\n", encoding="utf-8")
+
+    # Only 1 of 2 feature branches completed; legacy load150 wrote to non-suffixed dir with selected_sessions=150.
+    _write_complete_result(
+        local / "experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/feature_cold-cpu-restore_mixed_int8.json",
+        selected_sessions=200,
+    )
+    _write_complete_result(
+        local / "experiments/results/queue_Qwen3-0.6B_temp0p0_warm1024_cold0/main_all_hot.json",
+        selected_sessions=150,
+    )
+
+    args = parse_args(["--once", "--enable-commands"])
+    run_once(args, local)
+    cmds = {
+        c["id"]: c
+        for c in json.loads((local / QUEUE_RELATIVE).read_text(encoding="utf-8"))["commands"]
+    }
+    assert cmds["partial-branches"]["status"] == "failed"
+    assert cmds["partial-branches"]["finished_at"]
+    assert "feature/shared-warm-prefix" in cmds["partial-branches"]["outcome"]
+    assert cmds["legacy-load150"]["status"] == "done"
+    assert cmds["legacy-load150"]["finished_at"]
+
+
+def test_threshold_validation_passthrough_and_directory_naming(tmp_path: Path):
+    # Defaults remain 0.70/0.55 and omit threshold suffix for backward compatibility.
+    default_params, err = normalize_sweep_params(
+        {"model": "Qwen/Qwen3-0.6B", "modes": ["mixed-int8"]}
+    )
+    assert err == "" and default_params is not None
+    assert default_params["start_threshold"] == pytest.approx(0.70)
+    assert default_params["stop_threshold"] == pytest.approx(0.55)
+    default_jobs = build_sweep_jobs(tmp_path, default_params)
+    assert Path(default_jobs[0]["result_dir"]).name == "queue_Qwen3-0.6B_temp0p0_warm1024_cold0"
+    assert default_jobs[0]["argv"][default_jobs[0]["argv"].index("--demotion-start-utilization") + 1] == "0.70"
+    assert default_jobs[0]["argv"][default_jobs[0]["argv"].index("--demotion-stop-utilization") + 1] == "0.55"
+
+    # Write a complete default result and verify custom thresholds do NOT collide or skip.
+    _write_complete_result(Path(default_jobs[0]["result_json"]))
+
+    low_params, err = normalize_sweep_params(
+        {
+            "model": "Qwen/Qwen3-0.6B",
+            "modes": ["mixed-int8"],
+            "start_threshold": 0.6,
+            "stop_threshold": 0.45,
+        }
+    )
+    assert err == "" and low_params is not None
+    low_jobs = build_sweep_jobs(tmp_path, low_params)
+    assert Path(low_jobs[0]["result_dir"]).name == "queue_Qwen3-0.6B_temp0p0_warm1024_cold0_start060_stop045"
+    assert low_jobs[0]["skip_existing"] is False
+    assert low_jobs[0]["argv"][low_jobs[0]["argv"].index("--demotion-start-utilization") + 1] == "0.60"
+    assert low_jobs[0]["argv"][low_jobs[0]["argv"].index("--demotion-stop-utilization") + 1] == "0.45"
+
+    high_params, err = normalize_sweep_params(
+        {
+            "model": "Qwen/Qwen3-1.7B",
+            "modes": ["mixed-int8"],
+            "branches": ["feature/recency-window"],
+            "start_threshold": 0.8,
+            "stop_threshold": 0.65,
+        }
+    )
+    assert err == "" and high_params is not None
+    high_jobs = build_sweep_jobs(tmp_path, high_params)
+    assert Path(high_jobs[0]["result_dir"]).name == "queue_Qwen3-1.7B_temp0p0_warm1024_cold0_start080_stop065"
+    assert high_jobs[0]["argv"][high_jobs[0]["argv"].index("--demotion-start-utilization") + 1] == "0.80"
+    assert high_jobs[0]["argv"][high_jobs[0]["argv"].index("--demotion-stop-utilization") + 1] == "0.65"
+
+    # Boundary values [0.3, 0.95] accepted.
+    bound_params, err = normalize_sweep_params(
+        {
+            "model": "Qwen/Qwen3-0.6B",
+            "modes": ["mixed-int8"],
+            "start_threshold": 0.95,
+            "stop_threshold": 0.3,
+        }
+    )
+    assert err == "" and bound_params is not None
+
+    # Invalid thresholds rejected.
+    invalid_cases = [
+        {"start_threshold": 0.29, "stop_threshold": 0.2},
+        {"start_threshold": 0.96, "stop_threshold": 0.5},
+        {"start_threshold": 0.7, "stop_threshold": 0.29},
+        {"start_threshold": 0.7, "stop_threshold": 0.96},
+        {"start_threshold": 0.6, "stop_threshold": 0.6},
+        {"start_threshold": 0.5, "stop_threshold": 0.6},
+        {"start_threshold": True, "stop_threshold": 0.5},
+        {"start_threshold": float("nan"), "stop_threshold": 0.5},
+        {"start_threshold": "0.7", "stop_threshold": 0.5},
+    ]
+    for bad in invalid_cases:
+        res, err_msg = normalize_sweep_params(
+            {"model": "Qwen/Qwen3-0.6B", "modes": ["mixed-int8"], **bad}
+        )
+        assert res is None and err_msg, f"expected rejection for {bad}"
+
+
+def test_seed_validation_and_directory_naming(tmp_path: Path):
+    base_params, err = normalize_sweep_params(
+        {"model": "Qwen/Qwen3-0.6B", "modes": ["mixed-int8"], "temperatures": [0.7]}
+    )
+    assert err == "" and base_params is not None
+    assert base_params["seed"] is None
+    base_jobs = build_sweep_jobs(tmp_path, base_params)
+    assert "--seed" not in base_jobs[0]["argv"]
+    _write_complete_result(Path(base_jobs[0]["result_json"]))
+
+    # Intentional repeat with seed=42 gets its own directory and is NOT skipped.
+    seed42_params, err = normalize_sweep_params(
+        {
+            "model": "Qwen/Qwen3-0.6B",
+            "modes": ["mixed-int8"],
+            "temperatures": [0.7],
+            "seed": 42,
+        }
+    )
+    assert err == "" and seed42_params is not None
+    assert seed42_params["seed"] == 42
+    seed42_jobs = build_sweep_jobs(tmp_path, seed42_params)
+    assert Path(seed42_jobs[0]["result_dir"]).name == "queue_Qwen3-0.6B_temp0p7_warm1024_cold0_seed42"
+    assert seed42_jobs[0]["skip_existing"] is False
+    assert seed42_jobs[0]["argv"][seed42_jobs[0]["argv"].index("--seed") + 1] == "42"
+
+    # Explicit seed=0 also reflected in dir name and forwarded to feature-branch sweep.
+    seed0_params, err = normalize_sweep_params(
+        {
+            "model": "Qwen/Qwen3-0.6B",
+            "modes": ["mixed-int8"],
+            "branches": ["feature/shared-warm-prefix"],
+            "temperatures": [0.7],
+            "seed": 0,
+        }
+    )
+    assert err == "" and seed0_params is not None
+    seed0_jobs = build_sweep_jobs(tmp_path, seed0_params)
+    assert Path(seed0_jobs[0]["result_dir"]).name == "queue_Qwen3-0.6B_temp0p7_warm1024_cold0_seed0"
+    assert seed0_jobs[0]["argv"][seed0_jobs[0]["argv"].index("--seed") + 1] == "0"
+
+    # Invalid seeds rejected.
+    for bad_seed in (True, False, 1.5, "42", -1):
+        res, err_msg = normalize_sweep_params(
+            {"model": "Qwen/Qwen3-0.6B", "modes": ["mixed-int8"], "seed": bad_seed}
+        )
+        assert res is None and err_msg, f"expected rejection for seed={bad_seed!r}"
+
+
+def test_max_sessions_cap_raised_to_300_and_distinct_dirs(tmp_path: Path):
+    for valid_n in (1, 150, 200, 250, 300):
+        params, err = normalize_sweep_params(
+            {"model": "Qwen/Qwen3-0.6B", "modes": ["all-hot"], "max_sessions": valid_n}
+        )
+        assert err == "" and params is not None
+        assert params["max_sessions"] == valid_n
+
+    for bad_n in (0, -5, 301, 500, True, "250"):
+        res, err = normalize_sweep_params(
+            {"model": "Qwen/Qwen3-0.6B", "modes": ["all-hot"], "max_sessions": bad_n}
+        )
+        assert res is None and err
+
+    # Verify load 250 and 300 get distinct dirs and never collide with 200 or each other.
+    p200, _ = normalize_sweep_params({"model": "Qwen/Qwen3-0.6B", "modes": ["all-hot"], "max_sessions": 200})
+    p250, _ = normalize_sweep_params({"model": "Qwen/Qwen3-0.6B", "modes": ["all-hot"], "max_sessions": 250})
+    p300, _ = normalize_sweep_params({"model": "Qwen/Qwen3-0.6B", "modes": ["all-hot"], "max_sessions": 300})
+    assert p200 and p250 and p300
+    d200 = Path(build_sweep_jobs(tmp_path, p200)[0]["result_dir"]).name
+    d250 = Path(build_sweep_jobs(tmp_path, p250)[0]["result_dir"]).name
+    d300 = Path(build_sweep_jobs(tmp_path, p300)[0]["result_dir"]).name
+    assert d200 == "queue_Qwen3-0.6B_temp0p0_warm1024_cold0"
+    assert d250 == "queue_Qwen3-0.6B_temp0p0_warm1024_cold0_s250"
+    assert d300 == "queue_Qwen3-0.6B_temp0p0_warm1024_cold0_s300"
+    assert len({d200, d250, d300}) == 3
+
+

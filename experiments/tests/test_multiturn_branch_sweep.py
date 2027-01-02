@@ -404,3 +404,66 @@ def test_feature_temperature_patch_enables_replay_plumbing(tmp_path):
     assert '"temperature": args.temperature' in replay_text
     assert "temperature: float = 0.0" in bailian_text
     assert '"temperature": float(temperature)' in bailian_text
+
+
+def test_seed_passed_to_replay_and_worker_cli(tmp_path):
+    from experiments.scripts.run_multiturn_branch_sweep import (
+        PlannedRun,
+        worker_cli_args,
+    )
+
+    args = parse_args(["--seed", "42", "--dry-run"])
+    command = replay_command(
+        args,
+        tmp_path,
+        MODE_BY_NAME["mixed-int8"],
+        tmp_path / "main_mixed_int8.json",
+    )
+    assert command[command.index("--seed") + 1] == "42"
+
+    item = PlannedRun(
+        branch="feature/shared-warm-prefix",
+        mode=MODE_BY_NAME["mixed-int8"],
+        path=tmp_path / "feature_shared-warm-prefix_mixed_int8.json",
+        needs_run=True,
+    )
+    wargs = worker_cli_args(
+        args,
+        worktree=tmp_path / "slot0",
+        result_dir=tmp_path,
+        state_file=tmp_path / "state.json",
+        item=item,
+    )
+    assert wargs[wargs.index("--seed") + 1] == "42"
+
+
+def test_ensure_slot_worktree_resets_dirty_tracked_files(tmp_path):
+    import subprocess
+    from experiments.scripts.run_multiturn_branch_sweep import ensure_slot_worktree
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    subprocess.run(["git", "init"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=repo, check=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=repo, check=True)
+
+    f = repo / "replay.py"
+    f.write_text("v1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "replay.py"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "c1"], cwd=repo, check=True)
+    c1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+    f.write_text("v2\n", encoding="utf-8")
+    subprocess.run(["git", "add", "replay.py"], cwd=repo, check=True)
+    subprocess.run(["git", "commit", "-m", "c2"], cwd=repo, check=True)
+    c2 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
+
+    slot = tmp_path / "slot0"
+    ensure_slot_worktree(repo, slot, c1)
+    # Simulate an in-place patch to a tracked file (like --temperature overlay).
+    (slot / "replay.py").write_text("patched\n", encoding="utf-8")
+
+    # Reusing the slot for another commit must succeed and discard the dirty patch.
+    ensure_slot_worktree(repo, slot, c2)
+    assert (slot / "replay.py").read_text(encoding="utf-8") == "v2\n"
+

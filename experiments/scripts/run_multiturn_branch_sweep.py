@@ -971,6 +971,9 @@ def replay_command(
     temperature = requested_temperature(args)
     if temperature != 0.0:
         command.extend(["--temperature", f"{temperature:g}"])
+    seed = int(getattr(args, "seed", 0) or 0)
+    if seed != 0:
+        command.extend(["--seed", str(seed)])
     return command
 
 
@@ -1658,6 +1661,12 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Random seed passed to the GSM8K replay. Default: 0.",
+    )
+    parser.add_argument(
         "--force-rerun",
         action="append",
         default=[],
@@ -2010,7 +2019,7 @@ def ensure_slot_worktree(
 ) -> None:
     git_file = worktree / ".git"
     if worktree.is_dir() and git_file.exists():
-        run_git(worktree, ["checkout", "--detach", commit])
+        run_git(worktree, ["checkout", "--force", "--detach", commit])
         run_git(worktree, ["reset", "--hard", commit])
     else:
         if worktree.exists():
@@ -2090,6 +2099,9 @@ def worker_cli_args(
     temperature = requested_temperature(args)
     if temperature != 0.0:
         command.extend(["--temperature", f"{temperature:g}"])
+    seed = int(getattr(args, "seed", 0) or 0)
+    if seed != 0:
+        command.extend(["--seed", str(seed)])
     return command
 
 
@@ -2587,7 +2599,7 @@ def run_sweep(args: argparse.Namespace, repo: Path, raw_argv: Sequence[str]) -> 
                 elif checked_out != item.branch:
                     if args.parallel_worker:
                         commit = resolve_branch_commit(repo, item.branch)
-                        run_git(repo, ["checkout", "--detach", commit])
+                        run_git(repo, ["checkout", "--force", "--detach", commit])
                         source_repo = infer_source_repo(item.path.parent)
                         if source_repo is not None:
                             link_native_artifacts(source_repo, repo)

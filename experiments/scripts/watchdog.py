@@ -56,6 +56,12 @@ ALLOWED_BRANCHES = (
     "feature/recency-window",
 )
 ALLOWED_COLD_POOLS = (0, 1024)
+DEFAULT_MAX_SESSIONS = 200
+MAX_SWEEP_SESSIONS = 300
+MIN_DEMOTION_THRESHOLD = 0.3
+MAX_DEMOTION_THRESHOLD = 0.95
+MAX_SEED_VALUE = 2**31 - 1
+COMPLETION_GRACE_SECONDS = 120
 ALLOWED_SWEEP_PARAMS = (
     "model",
     "temperatures",
@@ -65,6 +71,9 @@ ALLOWED_SWEEP_PARAMS = (
     "cold_pool_blocks",
     "max_sessions",
     "allow_parallel",
+    "start_threshold",
+    "stop_threshold",
+    "seed",
 )
 MODE_REPLAY = {
     "all-hot": ("all-hot", None),
@@ -83,19 +92,22 @@ BRANCH_TAGS = {
     "feature/overlap-demotion": "overlap-demotion",
     "feature/recency-window": "recency-window",
 }
-DEFAULT_SWEEP_PARAMS = {
-    "temperatures": [0.0],
-    "warm_pool_blocks": [1024],
-    "branches": ["main"],
-    "cold_pool_blocks": 0,
-    "max_sessions": 200,
-    "allow_parallel": False,
-}
 FIXED_TOTAL_KV_BUDGET_BYTES = 3758096384
 FIXED_DEMOTION_START = 0.70
 FIXED_DEMOTION_STOP = 0.55
 FIXED_TIMEOUT_SECONDS = 7200
 FIXED_DATASET = "datasets/gsm8k_multiturn/timed/gsm8k_multiturn_test.jsonl"
+DEFAULT_SWEEP_PARAMS = {
+    "temperatures": [0.0],
+    "warm_pool_blocks": [1024],
+    "branches": ["main"],
+    "cold_pool_blocks": 0,
+    "max_sessions": DEFAULT_MAX_SESSIONS,
+    "allow_parallel": False,
+    "start_threshold": FIXED_DEMOTION_START,
+    "stop_threshold": FIXED_DEMOTION_STOP,
+    "seed": None,
+}
 SKIP_DIR_NAMES = {".sweep-worktrees", ".promptfix-overlay", ".git"}
 ERROR_PATTERNS = (
     re.compile(r"\bERROR\b"),
@@ -411,8 +423,26 @@ def queue_result_directories(
                             temperature=temperature,
                             warm_pool_blocks=warm,
                             cold_pool_blocks=validated["cold_pool_blocks"],
+                            max_sessions=validated["max_sessions"],
+                            start_threshold=validated["start_threshold"],
+                            stop_threshold=validated["stop_threshold"],
+                            seed=validated["seed"],
                         )
                     )
+                    if validated["max_sessions"] != DEFAULT_MAX_SESSIONS:
+                        _add(
+                            sweep_result_dir(
+                                repo,
+                                model=validated["model"],
+                                temperature=temperature,
+                                warm_pool_blocks=warm,
+                                cold_pool_blocks=validated["cold_pool_blocks"],
+                                max_sessions=DEFAULT_MAX_SESSIONS,
+                                start_threshold=validated["start_threshold"],
+                                stop_threshold=validated["stop_threshold"],
+                                seed=validated["seed"],
+                            )
+                        )
     return dirs
 
 
@@ -892,6 +922,33 @@ def temperature_tag(temperature: float) -> str:
     return f"{temperature:.1f}".replace(".", "p")
 
 
+def _threshold_num_tag(value: float) -> str:
+    rounded = round(value, 2)
+    if math.isclose(value, rounded, abs_tol=1e-9):
+        return f"{rounded:.2f}".replace(".", "")
+    return f"{value:g}".replace(".", "p")
+
+
+def _format_threshold(value: float) -> str:
+    rounded = round(value, 2)
+    if math.isclose(value, rounded, abs_tol=1e-9):
+        return f"{rounded:.2f}"
+    return f"{value:g}"
+
+
+def threshold_tag(start_threshold: float, stop_threshold: float) -> str:
+    return (
+        f"start{_threshold_num_tag(start_threshold)}"
+        f"_stop{_threshold_num_tag(stop_threshold)}"
+    )
+
+
+def _is_default_thresholds(start_threshold: float, stop_threshold: float) -> bool:
+    return math.isclose(
+        start_threshold, FIXED_DEMOTION_START, abs_tol=1e-9
+    ) and math.isclose(stop_threshold, FIXED_DEMOTION_STOP, abs_tol=1e-9)
+
+
 def sweep_result_dir(
     repo: Path,
     *,
@@ -899,22 +956,29 @@ def sweep_result_dir(
     temperature: float,
     warm_pool_blocks: int,
     cold_pool_blocks: int,
+    max_sessions: int = DEFAULT_MAX_SESSIONS,
+    start_threshold: float = FIXED_DEMOTION_START,
+    stop_threshold: float = FIXED_DEMOTION_STOP,
+    seed: int | None = None,
 ) -> Path:
-    return (
-        repo
-        / "experiments"
-        / "results"
-        / (
-            f"queue_{MODEL_TAGS[model]}_temp{temperature_tag(temperature)}"
-            f"_warm{warm_pool_blocks}_cold{cold_pool_blocks}"
-        )
+    name = (
+        f"queue_{MODEL_TAGS[model]}_temp{temperature_tag(temperature)}"
+        f"_warm{warm_pool_blocks}_cold{cold_pool_blocks}"
     )
+    if max_sessions != DEFAULT_MAX_SESSIONS:
+        name += f"_s{max_sessions}"
+    if not _is_default_thresholds(start_threshold, stop_threshold):
+        name += f"_{threshold_tag(start_threshold, stop_threshold)}"
+    if seed is not None:
+        name += f"_seed{seed}"
+    return repo / "experiments" / "results" / name
 
 
 def sweep_result_json(
     result_dir: Path, *, branch: str, mode: str
 ) -> Path:
-    return result_dir / f"{BRANCH_TAGS[branch]}_{mode.replace('-', '_')}.json"
+    safe_branch = "main" if branch == "main" else branch.replace("/", "_")
+    return result_dir / f"{safe_branch}_{mode.replace('-', '_')}.json"
 
 
 def srun_prefix(repo: Path, job_name: str) -> list[str]:
@@ -945,6 +1009,9 @@ def replay_argv(
     cold_pool_blocks: int,
     max_sessions: int,
     result_json: Path,
+    start_threshold: float = FIXED_DEMOTION_START,
+    stop_threshold: float = FIXED_DEMOTION_STOP,
+    seed: int | None = None,
 ) -> list[str]:
     kv_mode, warm_dtype = MODE_REPLAY[mode]
     command = [
@@ -973,6 +1040,8 @@ def replay_argv(
         "--result-json",
         str(result_json),
     ]
+    if seed is not None:
+        command.extend(["--seed", str(seed)])
     if kv_mode == "mixed":
         command[4:4] = [
             "--warm-dtype",
@@ -980,9 +1049,9 @@ def replay_argv(
             "--warm-pool-blocks",
             str(warm_pool_blocks),
             "--demotion-start-utilization",
-            f"{FIXED_DEMOTION_START:.2f}",
+            _format_threshold(start_threshold),
             "--demotion-stop-utilization",
-            f"{FIXED_DEMOTION_STOP:.2f}",
+            _format_threshold(stop_threshold),
         ]
     return command
 
@@ -998,6 +1067,9 @@ def branch_sweep_argv(
     max_sessions: int,
     result_dir: Path,
     temperature: float = 0.0,
+    start_threshold: float = FIXED_DEMOTION_START,
+    stop_threshold: float = FIXED_DEMOTION_STOP,
+    seed: int | None = None,
 ) -> list[str]:
     command = [
         sys.executable,
@@ -1012,6 +1084,10 @@ def branch_sweep_argv(
         str(warm_pool_blocks),
         "--cold-pool-blocks",
         str(cold_pool_blocks),
+        "--demotion-start-utilization",
+        _format_threshold(start_threshold),
+        "--demotion-stop-utilization",
+        _format_threshold(stop_threshold),
         "--max-sessions",
         str(max_sessions),
         "--result-dir",
@@ -1030,6 +1106,8 @@ def branch_sweep_argv(
     ]
     if temperature != 0.0:
         command.extend(["--temperature", f"{temperature:g}"])
+    if seed is not None:
+        command.extend(["--seed", str(seed)])
     if branches == ["main"]:
         command.append("--use-current-checkout")
     return command
@@ -1052,7 +1130,7 @@ def normalize_sweep_params(params: dict[str, Any]) -> tuple[dict[str, Any] | Non
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return None, "temperatures must be numbers"
         number = float(value)
-        if number < 0.0 or number > 2.0:
+        if not math.isfinite(number) or number < 0.0 or number > 2.0:
             return None, "temperatures must be in [0.0, 2.0]"
         cleaned_temps.append(number)
     modes = merged.get("modes")
@@ -1076,11 +1154,37 @@ def normalize_sweep_params(params: dict[str, Any]) -> tuple[dict[str, Any] | Non
     max_sessions = merged.get("max_sessions")
     if isinstance(max_sessions, bool) or not isinstance(max_sessions, int):
         return None, "max_sessions must be an integer"
-    if max_sessions < 1 or max_sessions > 200:
-        return None, "max_sessions must be an integer from 1 to 200"
+    if max_sessions < 1 or max_sessions > MAX_SWEEP_SESSIONS:
+        return None, f"max_sessions must be an integer from 1 to {MAX_SWEEP_SESSIONS}"
     allow_parallel = merged.get("allow_parallel")
     if not isinstance(allow_parallel, bool):
         return None, "allow_parallel must be a boolean"
+    start_threshold = merged.get("start_threshold")
+    stop_threshold = merged.get("stop_threshold")
+    if not _is_finite_number(start_threshold):
+        return None, "start_threshold must be a finite number"
+    if not _is_finite_number(stop_threshold):
+        return None, "stop_threshold must be a finite number"
+    start_val = float(start_threshold)
+    stop_val = float(stop_threshold)
+    if start_val < MIN_DEMOTION_THRESHOLD or start_val > MAX_DEMOTION_THRESHOLD:
+        return (
+            None,
+            f"start_threshold must be in [{MIN_DEMOTION_THRESHOLD:g}, {MAX_DEMOTION_THRESHOLD:g}]",
+        )
+    if stop_val < MIN_DEMOTION_THRESHOLD or stop_val > MAX_DEMOTION_THRESHOLD:
+        return (
+            None,
+            f"stop_threshold must be in [{MIN_DEMOTION_THRESHOLD:g}, {MAX_DEMOTION_THRESHOLD:g}]",
+        )
+    if start_val <= stop_val:
+        return None, "start_threshold must be greater than stop_threshold"
+    seed = merged.get("seed")
+    if seed is not None:
+        if isinstance(seed, bool) or not isinstance(seed, int):
+            return None, "seed must be an integer"
+        if seed < 0 or seed > MAX_SEED_VALUE:
+            return None, f"seed must be an integer in [0, {MAX_SEED_VALUE}]"
     if cold == 1024 and not any(mode.startswith("mixed-") for mode in modes):
         return None, "cold_pool_blocks 1024 requires a mixed mode"
     return {
@@ -1092,13 +1196,28 @@ def normalize_sweep_params(params: dict[str, Any]) -> tuple[dict[str, Any] | Non
         "cold_pool_blocks": int(cold),
         "max_sessions": int(max_sessions),
         "allow_parallel": bool(allow_parallel),
+        "start_threshold": start_val,
+        "stop_threshold": stop_val,
+        "seed": int(seed) if seed is not None else None,
     }, ""
+
+
+def _sweep_job_suffix(params: dict[str, Any]) -> str:
+    parts: list[str] = []
+    if params["max_sessions"] != DEFAULT_MAX_SESSIONS:
+        parts.append(f"s{params['max_sessions']}")
+    if not _is_default_thresholds(params["start_threshold"], params["stop_threshold"]):
+        parts.append(threshold_tag(params["start_threshold"], params["stop_threshold"]))
+    if params.get("seed") is not None:
+        parts.append(f"sd{params['seed']}")
+    return ("-" + "-".join(parts)) if parts else ""
 
 
 def build_sweep_jobs(repo: Path, params: dict[str, Any]) -> list[dict[str, Any]]:
     jobs: list[dict[str, Any]] = []
     feature_branches = [branch for branch in params["branches"] if branch != "main"]
     include_main = "main" in params["branches"]
+    suffix = _sweep_job_suffix(params)
     for temperature in params["temperatures"]:
         for warm in params["warm_pool_blocks"]:
             result_dir = sweep_result_dir(
@@ -1107,6 +1226,10 @@ def build_sweep_jobs(repo: Path, params: dict[str, Any]) -> list[dict[str, Any]]
                 temperature=temperature,
                 warm_pool_blocks=warm,
                 cold_pool_blocks=params["cold_pool_blocks"],
+                max_sessions=params["max_sessions"],
+                start_threshold=params["start_threshold"],
+                stop_threshold=params["stop_threshold"],
+                seed=params.get("seed"),
             )
             if include_main:
                 for mode in params["modes"]:
@@ -1115,7 +1238,7 @@ def build_sweep_jobs(repo: Path, params: dict[str, Any]) -> list[dict[str, Any]]
                     )
                     job_name = (
                         f"q-{MODEL_TAGS[params['model']]}-{mode}-"
-                        f"t{temperature_tag(temperature)}-w{warm}"
+                        f"t{temperature_tag(temperature)}-w{warm}{suffix}"
                     )
                     argv = srun_prefix(repo, job_name) + replay_argv(
                         repo,
@@ -1126,6 +1249,9 @@ def build_sweep_jobs(repo: Path, params: dict[str, Any]) -> list[dict[str, Any]]
                         cold_pool_blocks=params["cold_pool_blocks"],
                         max_sessions=params["max_sessions"],
                         result_json=result_json,
+                        start_threshold=params["start_threshold"],
+                        stop_threshold=params["stop_threshold"],
+                        seed=params.get("seed"),
                     )
                     jobs.append(
                         {
@@ -1148,12 +1274,15 @@ def build_sweep_jobs(repo: Path, params: dict[str, Any]) -> list[dict[str, Any]]
                     max_sessions=params["max_sessions"],
                     result_dir=result_dir,
                     temperature=temperature,
+                    start_threshold=params["start_threshold"],
+                    stop_threshold=params["stop_threshold"],
+                    seed=params.get("seed"),
                 )
                 jobs.append(
                     {
                         "job_name": (
                             f"q-sweep-{MODEL_TAGS[params['model']]}-"
-                            f"t{temperature_tag(temperature)}-w{warm}"
+                            f"t{temperature_tag(temperature)}-w{warm}{suffix}"
                         ),
                         "result_json": "",
                         "result_dir": str(result_dir),
@@ -1351,6 +1480,455 @@ def validate_command(
     return decision
 
 
+def expected_sweep_results(
+    repo: Path, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """Return every planned result JSON and matching Slurm job name(s) for a sweep."""
+    suffix = _sweep_job_suffix(params)
+    expected: list[dict[str, Any]] = []
+    for temperature in params["temperatures"]:
+        for warm in params["warm_pool_blocks"]:
+            result_dir = sweep_result_dir(
+                repo,
+                model=params["model"],
+                temperature=temperature,
+                warm_pool_blocks=warm,
+                cold_pool_blocks=params["cold_pool_blocks"],
+                max_sessions=params["max_sessions"],
+                start_threshold=params["start_threshold"],
+                stop_threshold=params["stop_threshold"],
+                seed=params.get("seed"),
+            )
+            legacy_dir: Path | None = None
+            if params["max_sessions"] != DEFAULT_MAX_SESSIONS:
+                legacy_dir = sweep_result_dir(
+                    repo,
+                    model=params["model"],
+                    temperature=temperature,
+                    warm_pool_blocks=warm,
+                    cold_pool_blocks=params["cold_pool_blocks"],
+                    max_sessions=DEFAULT_MAX_SESSIONS,
+                    start_threshold=params["start_threshold"],
+                    stop_threshold=params["stop_threshold"],
+                    seed=params.get("seed"),
+                )
+            for branch in params["branches"]:
+                for mode in params["modes"]:
+                    result_json = sweep_result_json(
+                        result_dir, branch=branch, mode=mode
+                    )
+                    legacy_json = (
+                        sweep_result_json(legacy_dir, branch=branch, mode=mode)
+                        if legacy_dir is not None
+                        else None
+                    )
+                    if branch == "main":
+                        base_job = (
+                            f"q-{MODEL_TAGS[params['model']]}-{mode}-"
+                            f"t{temperature_tag(temperature)}-w{warm}"
+                        )
+                        job_names = [f"{base_job}{suffix}"]
+                        if suffix:
+                            job_names.append(base_job)
+                    else:
+                        safe = branch.replace("/", "_")
+                        job_names = [
+                            f"gsm8k-branch-sweep-{safe}-{mode}",
+                            f"q-sweep-{MODEL_TAGS[params['model']]}-"
+                            f"t{temperature_tag(temperature)}-w{warm}{suffix}",
+                        ]
+                    expected.append(
+                        {
+                            "branch": branch,
+                            "mode": mode,
+                            "temperature": temperature,
+                            "warm_pool_blocks": warm,
+                            "max_sessions": params["max_sessions"],
+                            "result_dir": result_dir,
+                            "legacy_dir": legacy_dir,
+                            "result_json": result_json,
+                            "legacy_json": legacy_json,
+                            "job_names": job_names,
+                            "label": (
+                                f"{branch}/{mode}@t{temperature:g}"
+                                f"-w{warm}"
+                            ),
+                        }
+                    )
+    return expected
+
+
+def _resolve_complete_result(entry: dict[str, Any]) -> Path | None:
+    """Return the complete, publishable result path for an expected run, if present."""
+    canonical: Path = entry["result_json"]
+    if is_publishable_result_json(canonical):
+        return canonical
+    legacy: Path | None = entry.get("legacy_json")
+    if legacy is not None and is_publishable_result_json(legacy):
+        payload = load_json(legacy)
+        if payload and payload.get("selected_sessions") == entry["max_sessions"]:
+            return legacy
+    return None
+
+
+def published_result_paths(
+    repo: Path,
+    paths: Sequence[Path],
+    *,
+    branch: str | None = None,
+) -> set[Path]:
+    """Return the subset of paths cleanly published in git (and on origin/<branch> if present)."""
+    repo_resolved = repo.resolve()
+    rel_to_path: dict[str, Path] = {}
+    for path in paths:
+        if not path.is_file():
+            continue
+        try:
+            resolved = path.resolve()
+            rel = str(resolved.relative_to(repo_resolved))
+        except (OSError, ValueError):
+            continue
+        rel_to_path[rel] = resolved
+    if not rel_to_path:
+        return set()
+
+    rels = sorted(rel_to_path)
+    target_branch = branch or current_branch(repo)
+    remote_ref = f"origin/{target_branch}"
+    has_remote = (
+        run_command(
+            [GIT_BIN, "rev-parse", "--verify", remote_ref],
+            cwd=repo,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+    if has_remote:
+        listed = run_command(
+            [GIT_BIN, "ls-tree", "-r", "--name-only", remote_ref, "--", *rels],
+            cwd=repo,
+            check=False,
+        )
+        if listed.returncode != 0:
+            return set()
+        remote_rels = {
+            line.strip() for line in listed.stdout.splitlines() if line.strip()
+        }
+        if not remote_rels:
+            return set()
+        diffed = run_command(
+            [GIT_BIN, "diff", "--name-only", remote_ref, "--", *sorted(remote_rels)],
+            cwd=repo,
+            check=False,
+        )
+        if diffed.returncode != 0:
+            return set()
+        dirty_rels = {
+            line.strip() for line in diffed.stdout.splitlines() if line.strip()
+        }
+        return {rel_to_path[rel] for rel in remote_rels if rel not in dirty_rels}
+
+    tracked = run_command(
+        [GIT_BIN, "ls-files", "--", *rels],
+        cwd=repo,
+        check=False,
+    )
+    if tracked.returncode != 0:
+        return set()
+    tracked_rels = {
+        line.strip() for line in tracked.stdout.splitlines() if line.strip()
+    }
+    if not tracked_rels:
+        return set()
+    status_res = run_command(
+        [GIT_BIN, "status", "--porcelain", "-z", "--", *sorted(tracked_rels)],
+        cwd=repo,
+        check=False,
+    )
+    if status_res.returncode != 0:
+        return set()
+    dirty_rels = {
+        entry[3:] for entry in status_res.stdout.split("\0") if len(entry) >= 4
+    }
+    return {rel_to_path[rel] for rel in tracked_rels if rel not in dirty_rels}
+
+
+def active_local_sweep_dirs(result_dirs: Sequence[Path]) -> set[Path]:
+    """Return any result_dir currently referenced by an active local srun/sweep process."""
+    targets = []
+    for directory in result_dirs:
+        try:
+            targets.append(directory.resolve())
+        except OSError:
+            continue
+    if not targets:
+        return set()
+    try:
+        completed = subprocess.run(
+            ["ps", "-eo", "args="],
+            check=False,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    except OSError:
+        return set()
+    if completed.returncode != 0:
+        return set()
+    active: set[Path] = set()
+    for line in completed.stdout.splitlines():
+        if (
+            "run_multiturn_branch_sweep.py" not in line
+            and "run_gsm8k_multiturn_replay.py" not in line
+            and "srun " not in line
+        ):
+            continue
+        for target in targets:
+            if str(target) in line:
+                active.add(target)
+    return active
+
+
+def _job_name_matches(live_name: str, expected_name: str) -> bool:
+    if not live_name or not expected_name:
+        return False
+    if live_name == expected_name:
+        return True
+    # Slurm sometimes truncates long job names in listings.
+    if len(live_name) >= 16 and expected_name.startswith(live_name):
+        return True
+    if len(expected_name) >= 16 and live_name.startswith(expected_name):
+        return True
+    return False
+
+
+def _command_has_active_jobs(
+    *,
+    jobs: Sequence[dict[str, str]],
+    expected: Sequence[dict[str, Any]],
+    active_local_dirs: set[Path],
+) -> bool:
+    active_states = {"RUNNING", "PENDING", "R", "PD", "COMPLETING", "CG", "CONFIGURING", "CF"}
+    live_names = [
+        str(job.get("name") or "")
+        for job in jobs
+        if str(job.get("state") or "") in active_states
+    ]
+    for entry in expected:
+        for expected_name in entry["job_names"]:
+            if any(_job_name_matches(live, expected_name) for live in live_names):
+                return True
+        for candidate_dir in (entry["result_dir"], entry.get("legacy_dir")):
+            if candidate_dir is not None:
+                try:
+                    if candidate_dir.resolve() in active_local_dirs:
+                        return True
+                except OSError:
+                    continue
+    return False
+
+
+def _within_completion_grace(command: dict[str, Any], now: datetime) -> bool:
+    started_raw = command.get("started_at")
+    if not started_raw:
+        return False
+    try:
+        started = datetime.fromisoformat(str(started_raw))
+    except ValueError:
+        return False
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    age = (now.astimezone(timezone.utc) - started.astimezone(timezone.utc)).total_seconds()
+    return 0 <= age < COMPLETION_GRACE_SECONDS
+
+
+def _update_history_entry(
+    history: list[dict[str, Any]],
+    *,
+    command: dict[str, Any],
+    finished_at: str,
+    outcome_status: str,
+    reason: str,
+) -> None:
+    command_id = str(command.get("id") or "")
+    for record in reversed(history):
+        if isinstance(record, dict) and str(record.get("id") or "") == command_id:
+            record["finished_at"] = finished_at
+            record["outcome"] = outcome_status
+            record["reason"] = reason
+            return
+    history.append(
+        {
+            "id": command_id,
+            "template": command.get("template"),
+            "command_line": "",
+            "started_at": command.get("started_at"),
+            "finished_at": finished_at,
+            "outcome": outcome_status,
+            "reason": reason,
+        }
+    )
+
+
+def reconcile_running_commands(
+    repo: Path,
+    queue: dict[str, Any],
+    *,
+    jobs: Sequence[dict[str, str]],
+    squeue_ok: bool,
+    history: list[dict[str, Any]],
+    require_published: bool = True,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Transition finished ``running`` commands to ``done`` or ``failed``."""
+    transitions: list[dict[str, Any]] = []
+    if not squeue_ok:
+        return transitions
+
+    moment = now or utc_now()
+    now_iso = isoformat(moment)
+
+    running_commands = [
+        cmd
+        for cmd in (queue.get("commands") or [])
+        if isinstance(cmd, dict) and cmd.get("status") == "running"
+    ]
+    if not running_commands:
+        return transitions
+
+    expected_by_id: dict[str, list[dict[str, Any]]] = {}
+    all_dirs: list[Path] = []
+    all_complete_paths: list[Path] = []
+    resolved_by_id: dict[str, list[tuple[dict[str, Any], Path | None]]] = {}
+
+    for cmd in running_commands:
+        cid = str(cmd.get("id") or "")
+        if cmd.get("template") != "run_sweep":
+            continue
+        params = cmd.get("params") if isinstance(cmd.get("params"), dict) else {}
+        validated, _err = normalize_sweep_params(params)
+        if validated is None:
+            continue
+        expected = expected_sweep_results(repo, validated)
+        expected_by_id[cid] = expected
+        resolved_entries: list[tuple[dict[str, Any], Path | None]] = []
+        for entry in expected:
+            all_dirs.append(entry["result_dir"])
+            if entry.get("legacy_dir") is not None:
+                all_dirs.append(entry["legacy_dir"])
+            found = _resolve_complete_result(entry)
+            resolved_entries.append((entry, found))
+            if found is not None:
+                all_complete_paths.append(found)
+        resolved_by_id[cid] = resolved_entries
+
+    active_local = active_local_sweep_dirs(all_dirs)
+    published_set: set[Path] = (
+        published_result_paths(repo, all_complete_paths)
+        if require_published and all_complete_paths
+        else {p.resolve() for p in all_complete_paths}
+    )
+
+    for cmd in running_commands:
+        cid = str(cmd.get("id") or "")
+        template = cmd.get("template")
+        if template == "run_sweep":
+            if cid not in expected_by_id:
+                if _within_completion_grace(cmd, moment):
+                    continue
+                reason = "invalid sweep parameters on running command"
+                cmd["status"] = "failed"
+                cmd["finished_at"] = now_iso
+                cmd["outcome"] = reason
+                _update_history_entry(
+                    history,
+                    command=cmd,
+                    finished_at=now_iso,
+                    outcome_status="failed",
+                    reason=reason,
+                )
+                transitions.append({"id": cid, "status": "failed", "outcome": reason})
+                continue
+
+            expected = expected_by_id[cid]
+            resolved_entries = resolved_by_id[cid]
+            total = len(expected)
+            if _command_has_active_jobs(
+                jobs=jobs, expected=expected, active_local_dirs=active_local
+            ):
+                continue
+
+            complete_paths = [found for _e, found in resolved_entries if found is not None]
+            published_paths = [
+                found for found in complete_paths if found.resolve() in published_set
+            ]
+            missing_labels = [
+                entry["label"] for entry, found in resolved_entries if found is None
+            ]
+
+            if total > 0 and len(published_paths) == total:
+                reason = (
+                    f"completed {total}/{total} runs; all results published"
+                    if require_published
+                    else f"completed {total}/{total} runs"
+                )
+                cmd["status"] = "done"
+                cmd["finished_at"] = now_iso
+                cmd["outcome"] = reason
+                _update_history_entry(
+                    history,
+                    command=cmd,
+                    finished_at=now_iso,
+                    outcome_status="done",
+                    reason=reason,
+                )
+                transitions.append({"id": cid, "status": "done", "outcome": reason})
+            elif total > 0 and len(complete_paths) == total:
+                cmd["outcome"] = (
+                    f"awaiting publish ({len(published_paths)}/{total} published)"
+                )
+            else:
+                if _within_completion_grace(cmd, moment):
+                    continue
+                preview = ", ".join(missing_labels[:6])
+                if len(missing_labels) > 6:
+                    preview += ", ..."
+                reason = (
+                    f"finished with missing results "
+                    f"({len(published_paths)}/{total} published, "
+                    f"{len(missing_labels)} missing: {preview})"
+                )
+                cmd["status"] = "failed"
+                cmd["finished_at"] = now_iso
+                cmd["outcome"] = reason
+                _update_history_entry(
+                    history,
+                    command=cmd,
+                    finished_at=now_iso,
+                    outcome_status="failed",
+                    reason=reason,
+                )
+                transitions.append({"id": cid, "status": "failed", "outcome": reason})
+        else:
+            if campaign_jobs_running(list(jobs)) or _within_completion_grace(cmd, moment):
+                continue
+            reason = "completed (no active campaign jobs remain)"
+            cmd["status"] = "done"
+            cmd["finished_at"] = now_iso
+            cmd["outcome"] = reason
+            _update_history_entry(
+                history,
+                command=cmd,
+                finished_at=now_iso,
+                outcome_status="done",
+                reason=reason,
+            )
+            transitions.append({"id": cid, "status": "done", "outcome": reason})
+
+    return transitions
+
+
 def process_command_queue(
     args: argparse.Namespace,
     repo: Path,
@@ -1363,9 +1941,28 @@ def process_command_queue(
     if queue_error is not None:
         LOGGER.error("%s", queue_error)
         add_problem(status, {"kind": "queue_read_error", "error": queue_error})
-    executed_ids = load_executed_ids(queue, previous_status)
     jobs = status.get("jobs") or []
     squeue_ok = bool(status.get("squeue_ok", True))
+    history = list((previous_status or {}).get("command_history") or [])
+
+    if queue_error is None and not args.dry_run_commands:
+        transitions = reconcile_running_commands(
+            repo,
+            queue,
+            jobs=jobs,
+            squeue_ok=squeue_ok,
+            history=history,
+            require_published=bool(args.push),
+        )
+        for transition in transitions:
+            LOGGER.info(
+                "command %s transitioned to %s: %s",
+                transition["id"],
+                transition["status"],
+                transition["outcome"],
+            )
+
+    executed_ids = load_executed_ids(queue, previous_status)
     decisions: list[dict[str, Any]] = []
     selected: dict[str, Any] | None = None
     selected_command: dict[str, Any] | None = None
@@ -1395,7 +1992,6 @@ def process_command_queue(
             selected = decision
             selected_command = command
 
-    history = list((previous_status or {}).get("command_history") or [])
     action = {
         "mode": "disabled",
         "would_execute": None,
@@ -1466,6 +2062,7 @@ def process_command_queue(
         selected_command["started_at"] = started
         reason = "completed"
         failed_exec = False
+        already_complete = False
         if selected.get("template") == "status_only":
             reason = "status refreshed"
         else:
@@ -1480,19 +2077,23 @@ def process_command_queue(
                     ]
                 else:
                     argv_list = [templates[str(selected["template"])]["argv"]]
-                log_path = repo / "experiments/results/watchdog_campaign.nohup.log"
-                log_path.parent.mkdir(parents=True, exist_ok=True)
-                with log_path.open("a", encoding="utf-8") as handle:
-                    for argv in argv_list:
-                        subprocess.Popen(
-                            argv,
-                            cwd=str(repo),
-                            stdout=handle,
-                            stderr=subprocess.STDOUT,
-                            start_new_session=True,
-                        )
-                reason = "campaign launched"
-                status["last_campaign_launch_at"] = started
+                if not argv_list and selected.get("template") == "run_sweep":
+                    already_complete = True
+                    reason = "all planned runs already complete"
+                else:
+                    log_path = repo / "experiments/results/watchdog_campaign.nohup.log"
+                    log_path.parent.mkdir(parents=True, exist_ok=True)
+                    with log_path.open("a", encoding="utf-8") as handle:
+                        for argv in argv_list:
+                            subprocess.Popen(
+                                argv,
+                                cwd=str(repo),
+                                stdout=handle,
+                                stderr=subprocess.STDOUT,
+                                start_new_session=True,
+                            )
+                    reason = "campaign launched"
+                    status["last_campaign_launch_at"] = started
             except Exception as exc:
                 LOGGER.exception("command execution failed for %s", selected.get("id"))
                 failed_exec = True
@@ -1507,10 +2108,10 @@ def process_command_queue(
                 )
         if failed_exec:
             selected_command["status"] = "failed"
+        elif selected.get("template") == "status_only" or already_complete:
+            selected_command["status"] = "done"
         else:
-            selected_command["status"] = (
-                "done" if selected.get("template") == "status_only" else "running"
-            )
+            selected_command["status"] = "running"
         selected_command["outcome"] = reason
         if selected_command["status"] in {"done", "failed"}:
             selected_command["finished_at"] = isoformat(utc_now())
@@ -1799,7 +2400,7 @@ def git_pull(repo: Path) -> None:
 
 def publish_status(
     repo: Path,
-    status_path: Path,
+    status_path: Path | None,
     extra_paths: Sequence[Path] | None = None,
     *,
     queue_path: Path | None = None,
@@ -1993,6 +2594,42 @@ def run_once(
         LOGGER.exception("maybe_restart failed")
         add_problem(status, {"kind": "restart_error", "error": str(exc)})
 
+    pre_scan_failed = False
+    if args.push and not args.dry_run and not args.dry_run_commands:
+        pre_finished: list[Path] = []
+        try:
+            pre_finished = find_uncommitted_finished_results(
+                repo,
+                queue=load_queue(queue_path),
+                status=status,
+            )
+        except Exception as exc:
+            pre_scan_failed = True
+            LOGGER.exception("failed to scan finished queue results before queue processing")
+            add_problem(status, {"kind": "result_scan_error", "error": str(exc)})
+            status["last_error"] = str(exc)
+        if pre_finished:
+            LOGGER.info(
+                "publishing %s finished result(s) before queue reconciliation: %s",
+                len(pre_finished),
+                ", ".join(safe_relative(p, repo) for p in pre_finished),
+            )
+            try:
+                publish_status(
+                    repo,
+                    None,
+                    extra_paths=pre_finished,
+                    queue_path=queue_path,
+                    heartbeat_path=heartbeat_path,
+                    commit_message=(
+                        f"Push {len(pre_finished)} finished queue result(s)."
+                    ),
+                )
+            except Exception as exc:
+                LOGGER.exception("failed to publish finished queue results")
+                add_problem(status, {"kind": "git_push_error", "error": str(exc)})
+                status["last_error"] = str(exc)
+
     try:
         status = process_command_queue(args, repo, status, previous)
     except Exception as exc:
@@ -2029,20 +2666,21 @@ def run_once(
         return status
 
     finished_results: list[Path] = []
-    try:
-        finished_results = find_uncommitted_finished_results(
-            repo,
-            queue=load_queue(queue_path),
-            status=status,
-        )
-    except Exception as exc:
-        LOGGER.exception("failed to scan finished queue results")
-        add_problem(status, {"kind": "result_scan_error", "error": str(exc)})
-        status["last_error"] = str(exc)
+    if not pre_scan_failed:
         try:
-            write_status(status_path, status)
-        except Exception:
-            LOGGER.exception("failed to record result_scan_error in %s", status_path)
+            finished_results = find_uncommitted_finished_results(
+                repo,
+                queue=load_queue(queue_path),
+                status=status,
+            )
+        except Exception as exc:
+            LOGGER.exception("failed to scan finished queue results")
+            add_problem(status, {"kind": "result_scan_error", "error": str(exc)})
+            status["last_error"] = str(exc)
+            try:
+                write_status(status_path, status)
+            except Exception:
+                LOGGER.exception("failed to record result_scan_error in %s", status_path)
 
     status_changed = not previous or status_fingerprint(previous) != status_fingerprint(status)
     ahead = int((status.get("git") or {}).get("ahead") or 0)
