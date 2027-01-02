@@ -315,6 +315,7 @@
     },
     {
       "id": "overnight-17b-branches-temp07",
+      "outcome": "campaign launched",
       "params": {
         "allow_parallel": false,
         "branches": [
@@ -337,7 +338,8 @@
         ]
       },
       "requested_at": "2026-12-31T18:04:00+00:00",
-      "status": "pending",
+      "started_at": "2027-01-02T03:24:05+00:00",
+      "status": "running",
       "template": "run_sweep"
     },
     {
