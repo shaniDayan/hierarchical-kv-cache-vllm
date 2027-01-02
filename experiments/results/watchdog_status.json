@@ -1224,8 +1224,8 @@
     "ahead": 0,
     "behind": 0,
     "branch": "main",
-    "head": "653fe0eb104a5f56a9dd9081868a3e6d37a394b0",
-    "origin_main": "653fe0eb104a5f56a9dd9081868a3e6d37a394b0",
+    "head": "b7020863c323545386d1375efaebf591ff520d96",
+    "origin_main": "b7020863c323545386d1375efaebf591ff520d96",
     "push_blocked": false,
     "push_blocked_reason": ""
   },
@@ -1234,10 +1234,10 @@
     "hostname": "lambda",
     "interval_seconds": 1200,
     "last_cycle_ok": true,
-    "last_cycle_timestamp": "2027-01-02T14:30:22+00:00",
+    "last_cycle_timestamp": "2027-01-02T14:50:33+00:00",
     "last_error": null,
     "pid": 1144717,
-    "timestamp": "2027-01-02T14:30:22+00:00"
+    "timestamp": "2027-01-02T14:50:33+00:00"
   },
   "hostname": "lambda",
   "identified_restarts": [],
@@ -1245,73 +1245,73 @@
   "newest_files": {
     "logs": [
       {
-        "age_seconds": 274,
-        "mtime": "2027-01-02T14:25:47+00:00",
+        "age_seconds": 260,
+        "mtime": "2027-01-02T14:46:13+00:00",
         "path": "experiments/results/watchdog.nohup.log",
-        "size_bytes": 62486
+        "size_bytes": 63217
       },
       {
-        "age_seconds": 18505,
+        "age_seconds": 19717,
         "mtime": "2027-01-02T09:21:56+00:00",
         "path": "experiments/results/watchdog_campaign.nohup.log",
         "size_bytes": 470381100
       },
       {
-        "age_seconds": 18506,
+        "age_seconds": 19717,
         "mtime": "2027-01-02T09:21:55+00:00",
         "path": "experiments/results/queue_Qwen3-1.7B_temp0p0_warm1024_cold0/main_mixed_int8.log",
         "size_bytes": 3726236
       },
       {
-        "age_seconds": 18506,
+        "age_seconds": 19717,
         "mtime": "2027-01-02T09:21:55+00:00",
         "path": "experiments/results/queue_Qwen3-1.7B_temp0p0_warm1024_cold0/main_all_hot.log",
         "size_bytes": 2330905
       },
       {
-        "age_seconds": 22142,
+        "age_seconds": 23353,
         "mtime": "2027-01-02T08:21:19+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p0_warm1024_cold0/main_mixed_int8.log",
         "size_bytes": 2469314
       },
       {
-        "age_seconds": 22143,
+        "age_seconds": 23354,
         "mtime": "2027-01-02T08:21:18+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p0_warm1024_cold0/main_all_hot.log",
         "size_bytes": 2071228
       },
       {
-        "age_seconds": 25756,
+        "age_seconds": 26967,
         "mtime": "2027-01-02T07:21:05+00:00",
         "path": "experiments/results/queue_Qwen3-1.7B_temp0p3_warm1024_cold0/main_mixed_int4.log",
         "size_bytes": 5653806
       },
       {
-        "age_seconds": 25756,
+        "age_seconds": 26967,
         "mtime": "2027-01-02T07:21:05+00:00",
         "path": "experiments/results/queue_Qwen3-1.7B_temp1p0_warm1024_cold0/main_mixed_int4.log",
         "size_bytes": 6592846
       },
       {
-        "age_seconds": 30603,
+        "age_seconds": 31814,
         "mtime": "2027-01-02T06:00:18+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p3_warm1024_cold0/main_mixed_int4.log",
         "size_bytes": 4519685
       },
       {
-        "age_seconds": 30604,
+        "age_seconds": 31815,
         "mtime": "2027-01-02T06:00:17+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp1p0_warm1024_cold0/main_mixed_int4.log",
         "size_bytes": 4621047
       },
       {
-        "age_seconds": 35342,
+        "age_seconds": 36554,
         "mtime": "2027-01-02T04:41:18+00:00",
         "path": "experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/branch_sweep.log",
         "size_bytes": 43258
       },
       {
-        "age_seconds": 35362,
+        "age_seconds": 36573,
         "mtime": "2027-01-02T04:40:59+00:00",
         "path": "experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/feature_recency-window_mixed_int8.sweep.log",
         "size_bytes": 6086223
@@ -1320,72 +1320,72 @@
     "state_files": [
       {
         "age_seconds": 1212,
-        "mtime": "2027-01-02T14:10:09+00:00",
+        "mtime": "2027-01-02T14:30:20+00:00",
         "path": "experiments/results/watchdog_status.json",
         "size_bytes": 71131
       },
       {
-        "age_seconds": 35342,
+        "age_seconds": 36554,
         "mtime": "2027-01-02T04:41:18+00:00",
         "path": "experiments/results/queue_Qwen3-1.7B_temp0p7_warm1024_cold0/branch_sweep_state.json",
         "size_bytes": 2167
       },
       {
-        "age_seconds": 40178,
+        "age_seconds": 41389,
         "mtime": "2027-01-02T03:20:43+00:00",
         "path": "experiments/results/queue_Qwen3-0.6B_temp0p7_warm1024_cold0/branch_sweep_state.json",
         "size_bytes": 2167
       },
       {
-        "age_seconds": 179230,
+        "age_seconds": 180441,
         "mtime": "2026-12-31T12:43:11+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix_branches/campaigns_state.json",
         "size_bytes": 452
       },
       {
-        "age_seconds": 179232,
+        "age_seconds": 180443,
         "mtime": "2026-12-31T12:43:09+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix_branches/branch_sweep_state.json",
         "size_bytes": 4912
       },
       {
-        "age_seconds": 197585,
+        "age_seconds": 198796,
         "mtime": "2026-12-31T07:37:16+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix_branches/campaigns_state.json",
         "size_bytes": 436
       },
       {
-        "age_seconds": 197586,
+        "age_seconds": 198797,
         "mtime": "2026-12-31T07:37:15+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix_branches/branch_sweep_state.json",
         "size_bytes": 4720
       },
       {
-        "age_seconds": 233981,
+        "age_seconds": 235192,
         "mtime": "2026-12-30T21:30:40+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix/campaigns_state.json",
         "size_bytes": 1048
       },
       {
-        "age_seconds": 233982,
+        "age_seconds": 235194,
         "mtime": "2026-12-30T21:30:38+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm1536_promptfix/branch_sweep_state.json",
         "size_bytes": 914
       },
       {
-        "age_seconds": 238576,
+        "age_seconds": 239787,
         "mtime": "2026-12-30T20:14:05+00:00",
         "path": "experiments/results/gsm8k_multiturn_warm512_promptfix/branch_sweep_state.json",
         "size_bytes": 912
       },
       {
-        "age_seconds": 243167,
+        "age_seconds": 244378,
         "mtime": "2026-12-30T18:57:34+00:00",
         "path": "experiments/results/gsm8k_multiturn_promptfix/branch_sweep_state.json",
         "size_bytes": 1566
       },
       {
-        "age_seconds": 298088,
+        "age_seconds": 299299,
         "mtime": "2026-12-30T03:42:13+00:00",
         "path": "experiments/results/gsm8k_multiturn_Qwen_Qwen3-1.7B_promptfix/campaigns_state.json",
         "size_bytes": 1096
@@ -1395,6 +1395,6 @@
   "problems": [],
   "restarts_attempted": [],
   "squeue_ok": true,
-  "timestamp": "2027-01-02T14:30:22+00:00",
+  "timestamp": "2027-01-02T14:50:33+00:00",
   "user": "shani.dayan"
 }
